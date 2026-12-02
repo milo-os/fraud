@@ -17,6 +17,10 @@ type Input struct {
 	// resolver reads it from the Session annotation written by
 	// auth-provider-zitadel; providers forward it as device.tracking_token.
 	TrackingToken string
+	// RecaptchaScore is the reCAPTCHA v3 score (0.0 to 1.0, where higher is
+	// more likely human) auth-ui verified when the user signed up, or nil
+	// when none was recorded. A missing or invalid token is recorded as 0.
+	RecaptchaScore *float64
 }
 
 // Result holds the output of a provider evaluation.

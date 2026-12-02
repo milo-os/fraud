@@ -23,7 +23,7 @@ Configures a fraud detection provider backend.
 
 | Field | Description |
 |-------|-------------|
-| `spec.type` | Provider type (`maxmind`) |
+| `spec.type` | Provider type: `maxmind` (MaxMind minFraud) or `recaptcha` (the reCAPTCHA score auth-ui verified at sign-up) |
 | `spec.failurePolicy` | Behavior on provider failure — `FailOpen` (score 0) or `FailClosed` (high risk) |
 | `spec.config.endpoint` | Optional API endpoint override |
 | `spec.config.credentialsRef` | Reference to a Secret containing API credentials |
@@ -69,6 +69,32 @@ The IP signals also read the deprecated `ip_address.traits` flags. They need the
 
   Every other signal, and a residential-proxy flag with no `residential` object, is reported without a confidence. It never satisfies a rule that sets one; set no `minConfidence` to count it.
 - **Recorded signals:** every signal that fires, whether or not a rule raised the score, is listed in the evaluation's `status.stageResults[].providerResults[].signals`, e.g. `ResidentialProxy (confidence 65)`.
+
+##### reCAPTCHA provider
+
+A `recaptcha` provider scores a user by the reCAPTCHA v3 score auth-ui verified when they signed up, including Google and GitHub sign-ups, where it is recorded but never blocks. It needs no credentials and makes no calls.
+
+The score travels from sign-up to here like the MaxMind device token:
+1. auth-ui writes it into the Zitadel session metadata as `recaptcha/score`.
+2. auth-provider-zitadel exposes it on the milo Session as the `iam.miloapis.com/recaptcha-score` annotation.
+3. The resolver reads it, along with the tracking token, from the newest session that carries it.
+
+A missing or invalid token is recorded as `0`. No score is recorded when reCAPTCHA isn't configured or Google couldn't be reached.
+
+```yaml
+spec:
+  type: recaptcha
+  config:
+    recaptcha:
+      bands:
+        - below: 50   # reCAPTCHA score under 0.5
+          score: 10   # at or above the policy's REVIEW threshold
+      missingScore: 0 # fraud score when no reCAPTCHA score was recorded
+```
+
+The provider reports the highest score of every band the reCAPTCHA score falls into, or `missingScore` when there is none. It records `LowRecaptchaScore (0.1)` or `NoRecaptchaScore` in the evaluation's `signals`.
+
+To use it, add it to a FraudPolicy stage next to `maxmind`. A stage's score is the highest of its providers' scores.
 
 #### FraudPolicy
 

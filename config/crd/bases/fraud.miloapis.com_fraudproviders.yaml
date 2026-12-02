@@ -85,6 +85,48 @@ spec:
                       endpoint is an optional API endpoint URL override. Useful for testing
                       against mock servers or on-premise deployments.
                     type: string
+                  recaptcha:
+                    description: recaptcha configures a provider of type recaptcha.
+                    properties:
+                      bands:
+                        description: |-
+                          bands map low reCAPTCHA scores to fraud scores. The provider reports
+                          the highest score of every band the user's reCAPTCHA score falls
+                          into, or 0 when it falls into none.
+                        items:
+                          description: RecaptchaBand maps reCAPTCHA scores below a
+                            cut-off to a fraud score.
+                          properties:
+                            below:
+                              description: |-
+                                below is the reCAPTCHA score, times 100, under which the band applies:
+                                50 matches scores under 0.5.
+                              maximum: 100
+                              minimum: 1
+                              type: integer
+                            score:
+                              description: |-
+                                score is the fraud score the band reports. Pick it against the
+                                FraudPolicy thresholds, as for signal rules.
+                              maximum: 100
+                              minimum: 0
+                              type: integer
+                          required:
+                          - below
+                          - score
+                          type: object
+                        maxItems: 10
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      missingScore:
+                        description: |-
+                          missingScore is the fraud score reported when no reCAPTCHA score was
+                          recorded for the user, for example when reCAPTCHA isn't configured or
+                          Google couldn't be reached.
+                        maximum: 100
+                        minimum: 0
+                        type: integer
+                    type: object
                   signals:
                     description: |-
                       signals raise the provider's score when specific risk signals in its
@@ -151,10 +193,13 @@ spec:
                 - FailClosed
                 type: string
               type:
-                description: type is the fraud detection provider type. For v1, only
-                  "maxmind" is supported.
+                description: |-
+                  type is the fraud detection provider type: "maxmind" for MaxMind
+                  minFraud, or "recaptcha" for the reCAPTCHA score auth-ui verified at
+                  sign-up.
                 enum:
                 - maxmind
+                - recaptcha
                 type: string
             required:
             - config
