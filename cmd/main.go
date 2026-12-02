@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"flag"
 	"os"
+	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -25,6 +26,7 @@ import (
 
 	iamv1alpha1 "go.miloapis.com/milo/pkg/apis/iam/v1alpha1"
 	identityv1alpha1 "go.miloapis.com/milo/pkg/apis/identity/v1alpha1"
+	notificationv1alpha1 "go.miloapis.com/milo/pkg/apis/notification/v1alpha1"
 
 	fraudv1alpha1 "go.miloapis.com/fraud/api/v1alpha1"
 	"go.miloapis.com/fraud/internal/controller"
@@ -43,6 +45,7 @@ func init() {
 	utilruntime.Must(fraudv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(iamv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(identityv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(notificationv1alpha1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
 }
 
@@ -56,10 +59,26 @@ func main() {
 	var secureMetrics bool
 	var enableHTTP2 bool
 	var platformKubeconfig string
+	var notificationSupportEmail, reviewEmailTemplate, rejectionEmailTemplate, emailNamespace, staffPortalURL string
+	var notificationMaxAge time.Duration
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&platformKubeconfig, "milo-kubeconfig", "",
 		"Path to a kubeconfig file for the Milo API server. "+
 			"If empty, the in-cluster client is used.")
+	flag.StringVar(&notificationSupportEmail, "notification-support-email", "",
+		"Email address told about each user held for review or automatically rejected. Empty sends no email.")
+	flag.StringVar(&reviewEmailTemplate, "review-email-template",
+		"emailtemplates.notification.miloapis.com-userfraudreviewemailtemplate",
+		"EmailTemplate the email about a user held for review is rendered from.")
+	flag.StringVar(&rejectionEmailTemplate, "rejection-email-template",
+		"emailtemplates.notification.miloapis.com-userfraudrejectedemailtemplate",
+		"EmailTemplate the email about an automatically rejected user is rendered from.")
+	flag.StringVar(&emailNamespace, "email-namespace", "milo-system",
+		"Namespace in the Milo API server where Email resources are created.")
+	flag.StringVar(&staffPortalURL, "staff-portal-url", "https://staff.datum.net",
+		"Base URL of the staff portal, used for links to users.")
+	flag.DurationVar(&notificationMaxAge, "notification-max-age", 24*time.Hour,
+		"How long after a review or rejection decision staff may still be notified about it.")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
@@ -193,6 +212,9 @@ func main() {
 				// for this type so List goes straight to the API server.
 				DisableFor: []client.Object{
 					&identityv1alpha1.Session{},
+					// Emails are only ever read by name to avoid sending
+					// twice; caching every Email in Milo isn't worth it.
+					&notificationv1alpha1.Email{},
 				},
 			},
 		},
@@ -247,6 +269,25 @@ func main() {
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "UserFraudTrigger")
+		os.Exit(1)
+	}
+
+	// The Slack webhook URL is a secret, so it comes from the environment
+	// rather than a flag that would show up in the pod spec.
+	notificationSlackWebhookURL := os.Getenv("FRAUD_NOTIFICATION_SLACK_WEBHOOK_URL")
+	if notificationSupportEmail == "" && notificationSlackWebhookURL == "" {
+		setupLog.Info("no notification email or FRAUD_NOTIFICATION_SLACK_WEBHOOK_URL set; decision notifications disabled")
+	} else if err := (&controller.DecisionNotificationReconciler{
+		Client:                 mgr.GetClient(),
+		EmailNamespace:         emailNamespace,
+		ReviewEmailTemplate:    reviewEmailTemplate,
+		RejectionEmailTemplate: rejectionEmailTemplate,
+		SupportEmailAddress:    notificationSupportEmail,
+		SlackWebhookURL:        notificationSlackWebhookURL,
+		StaffPortalURL:         staffPortalURL,
+		MaxEventAge:            notificationMaxAge,
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "DecisionNotification")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder

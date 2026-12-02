@@ -73,6 +73,17 @@ When an evaluation completes under `AUTO` mode, the controller applies the decis
 
 If the policy is in `OBSERVE` mode, the controller sets/patches the `PlatformAccess` state to `Approved` regardless of the decision, and annotates the resource with `fraud.miloapis.com/observe-mode: "true"`, `fraud.miloapis.com/observed-decision`, and `fraud.miloapis.com/observed-score`.
 
+### Decision Notifications
+
+In `AUTO` mode, a `REVIEW` decision leaves the user's `PlatformAccess` `Pending` until staff approve them, and a `DEACTIVATE` decision sets it to `Suspended`. The **DecisionNotificationReconciler** tells staff about each user held for review or automatically rejected:
+
+- **Email** to `--notification-support-email`: a Milo notification `Email` in `--email-namespace` (default `milo-system`), rendered from `--review-email-template` (default `emailtemplates.notification.miloapis.com-userfraudreviewemailtemplate`) or `--rejection-email-template` (default `emailtemplates.notification.miloapis.com-userfraudrejectedemailtemplate`). Both templates live in [datum-cloud/email-templates](https://github.com/datum-cloud/email-templates) and get the variables `UserName`, `UserEmail`, `RiskScore` and `UserUrl`.
+- **Slack** to the incoming webhook in the `FRAUD_NOTIFICATION_SLACK_WEBHOOK_URL` environment variable.
+
+Either is off when it isn't set, and the controller doesn't run when both are off. It skips decisions older than `--notification-max-age` (default `24h`), and users whose access has changed since the decision (for example, staff already approved them). Links go to the user's page under `--staff-portal-url` (default `https://staff.datum.net`).
+
+The email is sent exactly once: it's named from the evaluation, so a retry finds it. Slack is at least once: after a successful post the evaluation is annotated `fraud.miloapis.com/decision-notified`, and if saving that fails, the retry posts again. Errors from the Slack call never include the webhook URL, which is the credential.
+
 ## Getting Started
 
 ### Prerequisites
