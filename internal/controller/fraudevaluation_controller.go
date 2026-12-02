@@ -303,6 +303,7 @@ func (r *FraudEvaluationReconciler) runProviders(
 		pr := fraudv1alpha1.ProviderResult{
 			Provider:    sp.ProviderRef.Name,
 			Score:       strconv.FormatFloat(result.Score, 'f', 2, 64),
+			Signals:     result.Signals,
 			RawResponse: result.RawResponse,
 			Duration:    elapsed.Round(time.Millisecond).String(),
 		}

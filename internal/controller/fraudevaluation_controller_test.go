@@ -162,6 +162,38 @@ var _ = Describe("FraudEvaluation Controller", func() {
 			Expect(eval.Status.History).To(HaveLen(1))
 		})
 
+		It("should record the signals a provider reports", func() {
+			createResources(15, "FailOpen", "OBSERVE")
+			registry.Register(provName, &mockProvider{
+				name: "maxmind",
+				result: provider.Result{
+					Score:       15,
+					Signals:     []string{"HostingProvider", "ResidentialProxy (confidence 65)"},
+					RawResponse: `{"risk_score": 15}`,
+				},
+			})
+
+			eval := &fraudv1alpha1.FraudEvaluation{
+				ObjectMeta: metav1.ObjectMeta{Name: "eval-signals"},
+				Spec: fraudv1alpha1.FraudEvaluationSpec{
+					UserRef:   fraudv1alpha1.UserReference{Name: "user-1"},
+					PolicyRef: fraudv1alpha1.PolicyReference{Name: policyName},
+				},
+			}
+			Expect(k8sClient.Create(ctx, eval)).To(Succeed())
+
+			_, err := reconciler.Reconcile(ctx, reconcile.Request{
+				NamespacedName: types.NamespacedName{Name: "eval-signals"},
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "eval-signals"}, eval)).To(Succeed())
+			Expect(eval.Status.StageResults).To(HaveLen(1))
+			Expect(eval.Status.StageResults[0].ProviderResults).To(HaveLen(1))
+			Expect(eval.Status.StageResults[0].ProviderResults[0].Signals).To(Equal(
+				[]string{"HostingProvider", "ResidentialProxy (confidence 65)"}))
+		})
+
 		It("should trigger REVIEW for score above 70", func() {
 			createResources(75, "FailOpen", "OBSERVE")
 

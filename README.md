@@ -27,6 +27,44 @@ Configures a fraud detection provider backend.
 | `spec.failurePolicy` | Behavior on provider failure — `FailOpen` (score 0) or `FailClosed` (high risk) |
 | `spec.config.endpoint` | Optional API endpoint override |
 | `spec.config.credentialsRef` | Reference to a Secret containing API credentials |
+| `spec.config.signals[]` | Optional rules that raise the provider's score when a risk signal fires (see below) |
+
+##### Signal rules
+
+minFraud's `risk_score` barely moves for some signals that matter for sign-ups. A sign-up from a hosting provider or a residential proxy can score under 1. Signal rules raise the score when one of these fires, so the policy's thresholds act on it:
+
+```yaml
+spec:
+  type: maxmind
+  config:
+    endpoint: https://minfraud.maxmind.com/minfraud/v2.0/factors
+    signals:
+      - signal: HostingProvider
+        score: 10          # at or above the policy's REVIEW threshold
+      - signal: ResidentialProxy
+        score: 10
+        minConfidence: 50  # ignore low-confidence residential proxy matches
+      - signal: TorExitNode
+        score: 50          # at or above the DEACTIVATE threshold
+```
+
+The provider's score is the highest of minFraud's `risk_score` and the score of every rule that fires. With no rules, `risk_score` is used unchanged.
+
+| Signal | minFraud field |
+|--------|----------------|
+| `AnonymousIP` | `ip_address.anonymizer.is_anonymous` |
+| `AnonymousVPN` | `ip_address.anonymizer.is_anonymous_vpn` |
+| `HostingProvider` | `ip_address.anonymizer.is_hosting_provider` |
+| `PublicProxy` | `ip_address.anonymizer.is_public_proxy` |
+| `ResidentialProxy` | `ip_address.anonymizer.is_residential_proxy`, or the `ip_address.anonymizer.residential` object |
+| `TorExitNode` | `ip_address.anonymizer.is_tor_exit_node` |
+| `DisposableEmail` | `email.is_disposable` |
+| `HighRiskEmail` | `email.is_high_risk` |
+
+The IP signals also read the deprecated `ip_address.traits` flags. They need the Insights or Factors endpoint, because the Score endpoint returns no `ip_address` or `email` object.
+
+- **`minConfidence`** compares against `ip_address.anonymizer.residential.confidence` for `ResidentialProxy`, and `ip_address.anonymizer.confidence` for the other IP signals. A signal reported without a confidence doesn't count for a rule that sets one.
+- **Recorded signals:** every signal that fires, whether or not a rule raised the score, is listed in the evaluation's `status.stageResults[].providerResults[].signals`, e.g. `ResidentialProxy (confidence 65)`.
 
 #### FraudPolicy
 
