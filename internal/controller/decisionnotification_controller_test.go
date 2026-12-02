@@ -4,6 +4,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	iamv1alpha1 "go.miloapis.com/milo/pkg/apis/iam/v1alpha1"
 	notificationv1alpha1 "go.miloapis.com/milo/pkg/apis/notification/v1alpha1"
@@ -128,7 +130,17 @@ func platformAccess(state iamv1alpha1.PlatformAccessState) *iamv1alpha1.Platform
 
 func newReviewReconciler(t *testing.T, slackURL string, objs ...client.Object) (*DecisionNotificationReconciler, client.Client) {
 	t.Helper()
-	c := fake.NewClientBuilder().WithScheme(reviewTestScheme(t)).WithObjects(objs...).Build()
+	return newReviewReconcilerWithFuncs(t, slackURL, interceptor.Funcs{}, objs...)
+}
+
+func newReviewReconcilerWithFuncs(
+	t *testing.T,
+	slackURL string,
+	funcs interceptor.Funcs,
+	objs ...client.Object,
+) (*DecisionNotificationReconciler, client.Client) {
+	t.Helper()
+	c := fake.NewClientBuilder().WithScheme(reviewTestScheme(t)).WithObjects(objs...).WithInterceptorFuncs(funcs).Build()
 	return &DecisionNotificationReconciler{
 		Client:                 c,
 		EmailNamespace:         "milo-system",
@@ -396,5 +408,121 @@ func TestDecisionNotification_RejectionSkippedOnceReactivated(t *testing.T) {
 	}
 	if n := len(slack.posts()); n != 0 {
 		t.Errorf("got %d Slack posts, want 0", n)
+	}
+}
+
+// secretWebhookPath stands in for the token part of a real Slack webhook
+// URL, which must never appear in an error.
+const secretWebhookPath = "/services/T0000/B0000/s3cr3tW3bh00kT0ken"
+
+func TestDecisionNotification_SlackErrorsHideWebhookURL(t *testing.T) {
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closedURL := closed.URL
+	closed.Close()
+
+	// The slow handler holds the request until the test ends, then lets
+	// Close finish.
+	release := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer slow.Close()
+	defer close(release)
+
+	failing := httptest.NewServer(&slackRecorder{status: http.StatusForbidden})
+	defer failing.Close()
+
+	tests := []struct {
+		name     string
+		url      string
+		client   *http.Client
+		wantText string
+	}{
+		{name: "connection refused", url: closedURL + secretWebhookPath, wantText: "calling Slack webhook"},
+		{
+			name:     "timeout",
+			url:      slow.URL + secretWebhookPath,
+			client:   &http.Client{Timeout: 50 * time.Millisecond},
+			wantText: "timed out",
+		},
+		{name: "error status", url: failing.URL + secretWebhookPath, wantText: "403"},
+		{name: "invalid URL", url: "https://hooks.example.com\x7f" + secretWebhookPath, wantText: "invalid webhook URL"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, _ := newReviewReconciler(t, tt.url,
+				reviewedEval(reviewTestNow.Add(-time.Minute)), reviewUser(), platformAccess(iamv1alpha1.PlatformAccessStatePending))
+			r.HTTPClient = tt.client
+
+			err := reconcileEval(t, r)
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if strings.Contains(err.Error(), "s3cr3tW3bh00kT0ken") || strings.Contains(err.Error(), secretWebhookPath) {
+				t.Errorf("error exposes the webhook URL: %v", err)
+			}
+			if !strings.Contains(err.Error(), tt.wantText) {
+				t.Errorf("error %q doesn't mention %q", err, tt.wantText)
+			}
+		})
+	}
+}
+
+func TestDecisionNotification_SlackRepostsWhenRecordingFails(t *testing.T) {
+	slack := &slackRecorder{}
+	srv := httptest.NewServer(slack)
+	defer srv.Close()
+
+	failPatch := true
+	funcs := interceptor.Funcs{
+		Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+			if _, ok := obj.(*fraudv1alpha1.FraudEvaluation); ok && failPatch {
+				failPatch = false
+				return errors.New("apiserver unavailable")
+			}
+			return c.Patch(ctx, obj, patch, opts...)
+		},
+	}
+
+	r, c := newReviewReconcilerWithFuncs(t, srv.URL, funcs,
+		reviewedEval(reviewTestNow.Add(-time.Minute)), reviewUser(), platformAccess(iamv1alpha1.PlatformAccessStatePending))
+
+	if err := reconcileEval(t, r); err == nil {
+		t.Fatal("expected an error when recording the notification fails")
+	}
+	if n := len(slack.posts()); n != 1 {
+		t.Fatalf("got %d Slack posts after the first attempt, want 1", n)
+	}
+
+	// The retry can't tell Slack already has the alert, so it posts again:
+	// Slack is at least once. The Email is found by name and not resent.
+	if err := reconcileEval(t, r); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(slack.posts()); n != 2 {
+		t.Errorf("got %d Slack posts, want 2", n)
+	}
+	if n := len(listEmails(t, c)); n != 1 {
+		t.Errorf("got %d emails, want 1", n)
+	}
+
+	var eval fraudv1alpha1.FraudEvaluation
+	if err := c.Get(context.Background(), types.NamespacedName{Name: "eval-alice"}, &eval); err != nil {
+		t.Fatal(err)
+	}
+	if eval.Annotations[decisionNotifiedAnnotation] == "" {
+		t.Error("evaluation not marked notified after the retry")
+	}
+
+	// Once recorded, further reconciles stay quiet.
+	if err := reconcileEval(t, r); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(slack.posts()); n != 2 {
+		t.Errorf("got %d Slack posts after recording, want 2", n)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -99,11 +100,19 @@ func notificationFor(eval *fraudv1alpha1.FraudEvaluation) (notificationKind, boo
 // template in datum-cloud/email-templates) and posts to a Slack incoming
 // webhook. Either is skipped when it isn't configured.
 //
-// The Email is named from the evaluation's UID and evaluation time, so a
-// retried reconcile never sends it twice. The Slack post is recorded with an
-// annotation on the evaluation once it succeeds. Annotations are used rather
-// than a status condition because the evaluation controller owns status, and
-// a merge patch of status from here could overwrite its conditions.
+// Delivery guarantees differ by channel:
+//
+//   - The Email is sent exactly once. It is named from the evaluation's UID
+//     and evaluation time, so a retried reconcile finds it and doesn't create
+//     another.
+//   - The Slack post is sent at least once. Once it succeeds, an annotation on
+//     the evaluation records it, and if saving that annotation fails, the
+//     retry posts again. A duplicate alert is better than a missed one, which
+//     would leave a user stuck with nobody looking.
+//
+// An annotation is used rather than a status condition because the
+// evaluation controller owns status, and a merge patch of status from here
+// could overwrite its conditions.
 //
 // Decisions older than MaxEventAge are skipped, so a first rollout, or
 // catching up after an outage, doesn't announce users decided long ago.
@@ -325,7 +334,8 @@ func (r *DecisionNotificationReconciler) postToSlack(ctx context.Context, kind n
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.SlackWebhookURL, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("building Slack request: %w", err)
+		// The parse error quotes the URL, which is the credential.
+		return errors.New("building Slack request: invalid webhook URL")
 	}
 	req.Header.Set("Content-Type", "application/json")
 
@@ -336,7 +346,7 @@ func (r *DecisionNotificationReconciler) postToSlack(ctx context.Context, kind n
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("calling Slack webhook: %w", err)
+		return r.slackRequestError(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -345,6 +355,31 @@ func (r *DecisionNotificationReconciler) postToSlack(ctx context.Context, kind n
 	}
 
 	return nil
+}
+
+// slackRequestError describes a failed webhook call without the webhook URL.
+// The URL is the credential, and the *url.Error net/http returns puts it in
+// its message, which controller-runtime would then log with the reconcile
+// error. The cause is kept (a timeout, a refused connection, an unknown
+// host), with the URL redacted from it in case it appears there too.
+func (r *DecisionNotificationReconciler) slackRequestError(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		if urlErr.Timeout() {
+			return errors.New("calling Slack webhook: request timed out")
+		}
+		err = urlErr.Err
+	}
+
+	msg := err.Error()
+	if r.SlackWebhookURL != "" {
+		msg = strings.ReplaceAll(msg, r.SlackWebhookURL, "[webhook URL]")
+	}
+	if u, perr := url.Parse(r.SlackWebhookURL); perr == nil && len(u.Path) > 1 {
+		msg = strings.ReplaceAll(msg, u.Path, "/[redacted]")
+	}
+
+	return fmt.Errorf("calling Slack webhook: %s", msg)
 }
 
 // slackMessage is the body of a Slack incoming webhook request.
