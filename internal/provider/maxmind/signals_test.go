@@ -37,6 +37,14 @@ const (
 
 	emailResponse = `{"risk_score": 5, "email": {"is_disposable": true, "is_high_risk": true}}`
 
+	// A high VPN confidence alongside every other IP flag, including a
+	// residential proxy flag with no residential object. Only AnonymousVPN
+	// may carry the VPN confidence.
+	mixedResponse = `{"risk_score": 1, "ip_address": {
+		"anonymizer": {"confidence": 99, "is_anonymous": true, "is_anonymous_vpn": true,
+			"is_hosting_provider": true, "is_public_proxy": true, "is_residential_proxy": true,
+			"is_tor_exit_node": true}}}`
+
 	scoreOnlyResponse = `{"risk_score": 12.5}`
 )
 
@@ -72,7 +80,11 @@ func TestEvaluate_SignalsDetected(t *testing.T) {
 		{"weak residential proxy", weakResidentialResponse, []string{"ResidentialProxy (confidence 1)"}},
 		{"strong residential proxy", strongResidentialResponse, []string{"ResidentialProxy (confidence 65)"}},
 		{"hosting provider", hostingResponse, []string{"AnonymousIP", "HostingProvider"}},
-		{"vpn", vpnResponse, []string{"AnonymousIP (confidence 99)", "AnonymousVPN (confidence 99)"}},
+		{"vpn", vpnResponse, []string{"AnonymousIP", "AnonymousVPN (confidence 99)"}},
+		{"mixed", mixedResponse, []string{
+			"AnonymousIP", "AnonymousVPN (confidence 99)", "HostingProvider", "PublicProxy",
+			"TorExitNode", "ResidentialProxy",
+		}},
 		{"deprecated traits only", legacyTraitsOnlyResponse, []string{"AnonymousIP", "TorExitNode"}},
 		{"email", emailResponse, []string{"DisposableEmail", "HighRiskEmail"}},
 		{"score endpoint", scoreOnlyResponse, nil},
@@ -148,4 +160,36 @@ func TestEvaluate_SignalRules(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A high VPN confidence must only satisfy minConfidence on the VPN signal.
+// The other IP signals have no confidence of their own, so a rule that
+// sets one never fires on them.
+func TestEvaluate_VPNConfidenceOnlyAppliesToVPN(t *testing.T) {
+	t.Parallel()
+
+	for _, signal := range []string{"AnonymousIP", "HostingProvider", "PublicProxy", "TorExitNode", "ResidentialProxy"} {
+		t.Run(signal, func(t *testing.T) {
+			t.Parallel()
+
+			got := evaluateWith(t, mixedResponse, []SignalRule{{Signal: signal, Score: 50, MinConfidence: 50}})
+			if got.Score != 1 {
+				t.Errorf("score = %v, want 1: the VPN confidence satisfied the %s rule", got.Score, signal)
+			}
+
+			got = evaluateWith(t, mixedResponse, []SignalRule{{Signal: signal, Score: 50}})
+			if got.Score != 50 {
+				t.Errorf("score = %v, want 50: the %s rule without minConfidence should fire", got.Score, signal)
+			}
+		})
+	}
+
+	t.Run("AnonymousVPN", func(t *testing.T) {
+		t.Parallel()
+
+		got := evaluateWith(t, mixedResponse, []SignalRule{{Signal: "AnonymousVPN", Score: 50, MinConfidence: 50}})
+		if got.Score != 50 {
+			t.Errorf("score = %v, want 50: the VPN rule should use the VPN confidence", got.Score)
+		}
+	})
 }

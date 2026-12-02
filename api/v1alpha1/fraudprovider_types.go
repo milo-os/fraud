@@ -101,10 +101,13 @@ type SignalRule struct {
 	// +kubebuilder:validation:Maximum=100
 	Score int `json:"score"`
 
-	// minConfidence is the lowest confidence, from 1 to 100, at which an IP
-	// signal counts, for providers that report one. For maxmind this is
-	// ip_address.anonymizer.confidence. Unset counts the signal at any
-	// confidence. Email signals carry no confidence and ignore it.
+	// minConfidence is the lowest confidence, from 1 to 100, at which the
+	// signal counts. For maxmind, only two signals carry a confidence:
+	// AnonymousVPN (ip_address.anonymizer.confidence) and ResidentialProxy
+	// (ip_address.anonymizer.residential.confidence). Any other signal, or a
+	// ResidentialProxy flag without a residential object, has no confidence
+	// and never satisfies a rule that sets this. Unset counts the signal at
+	// any confidence.
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=100

@@ -63,7 +63,11 @@ The provider's score is the highest of minFraud's `risk_score` and the score of 
 
 The IP signals also read the deprecated `ip_address.traits` flags. They need the Insights or Factors endpoint, because the Score endpoint returns no `ip_address` or `email` object.
 
-- **`minConfidence`** compares against `ip_address.anonymizer.residential.confidence` for `ResidentialProxy`, and `ip_address.anonymizer.confidence` for the other IP signals. A signal reported without a confidence doesn't count for a rule that sets one.
+- **`minConfidence`:** only two signals carry a confidence.
+  - `AnonymousVPN` uses `ip_address.anonymizer.confidence`, MaxMind's confidence in an active VPN service.
+  - `ResidentialProxy` uses `ip_address.anonymizer.residential.confidence`.
+
+  Every other signal, and a residential-proxy flag with no `residential` object, is reported without a confidence. It never satisfies a rule that sets one; set no `minConfidence` to count it.
 - **Recorded signals:** every signal that fires, whether or not a rule raised the score, is listed in the evaluation's `status.stageResults[].providerResults[].signals`, e.g. `ResidentialProxy (confidence 65)`.
 
 #### FraudPolicy

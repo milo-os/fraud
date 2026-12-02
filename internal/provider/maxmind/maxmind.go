@@ -184,13 +184,18 @@ func detectSignals(resp minfraudResponse) []detectedSignal {
 		}
 	}
 
-	add(flags.IsAnonymous || legacy.IsAnonymous, signalAnonymousIP, anon.Confidence)
+	// MaxMind's anonymizer.confidence is its confidence in an active VPN
+	// service, so it only applies to AnonymousVPN. The residential object
+	// carries its own confidence for ResidentialProxy. The other flags have
+	// no confidence of their own and are reported without one, so a rule
+	// that sets minConfidence never fires on them.
+	add(flags.IsAnonymous || legacy.IsAnonymous, signalAnonymousIP, 0)
 	add(flags.IsAnonymousVPN || legacy.IsAnonymousVPN, signalAnonymousVPN, anon.Confidence)
-	add(flags.IsHostingProvider || legacy.IsHostingProvider, signalHostingProvider, anon.Confidence)
-	add(flags.IsPublicProxy || legacy.IsPublicProxy, signalPublicProxy, anon.Confidence)
-	add(flags.IsTorExitNode || legacy.IsTorExitNode, signalTorExitNode, anon.Confidence)
+	add(flags.IsHostingProvider || legacy.IsHostingProvider, signalHostingProvider, 0)
+	add(flags.IsPublicProxy || legacy.IsPublicProxy, signalPublicProxy, 0)
+	add(flags.IsTorExitNode || legacy.IsTorExitNode, signalTorExitNode, 0)
 
-	residentialConfidence := anon.Confidence
+	residentialConfidence := 0
 	if anon.Residential != nil {
 		residentialConfidence = anon.Residential.Confidence
 	}
