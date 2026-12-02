@@ -86,3 +86,10 @@ rules:
   - sessions
   verbs:
   - list
+- apiGroups:
+  - notification.miloapis.com
+  resources:
+  - emails
+  verbs:
+  - create
+  - get
