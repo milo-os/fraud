@@ -212,16 +212,42 @@ func TestDecisionNotification_ReviewNotifiesOnce(t *testing.T) {
 	if len(posts) != 1 {
 		t.Fatalf("got %d Slack posts, want 1", len(posts))
 	}
-	if !json.Valid([]byte(posts[0])) {
-		t.Fatalf("Slack body is not JSON: %s", posts[0])
+	var msg slackMessage
+	if err := json.Unmarshal([]byte(posts[0]), &msg); err != nil {
+		t.Fatalf("Slack body is not a Slack message: %v: %s", err, posts[0])
 	}
-	if !strings.Contains(posts[0], "User held for review") ||
-		!strings.Contains(posts[0], "https://staff.example.com/customers/users/alice") ||
-		!strings.Contains(posts[0], "72.50") {
-		t.Errorf("Slack post missing details: %s", posts[0])
+
+	// The fallback text shows in notifications and previews, so the user's
+	// name must be escaped there as well as in the blocks.
+	if want := "User held for review: Alice &lt;!channel&gt;"; msg.Text != want {
+		t.Errorf("fallback text = %q, want %q", msg.Text, want)
 	}
-	if strings.Contains(posts[0], "<!channel>") {
-		t.Errorf("Slack post did not escape the user's name: %s", posts[0])
+
+	texts := []string{msg.Text}
+	for _, block := range msg.Blocks {
+		texts = append(texts, block.Text.Text)
+	}
+	for _, attachment := range msg.Attachments {
+		for _, block := range attachment.Blocks {
+			texts = append(texts, block.Text.Text)
+		}
+	}
+	for _, text := range texts {
+		if strings.Contains(text, "<!channel>") {
+			t.Errorf("Slack text did not escape the user's name: %q", text)
+		}
+	}
+
+	details := strings.Join(texts, "\n")
+	for _, want := range []string{
+		"User held for review",
+		"<https://staff.example.com/customers/users/alice|Alice &lt;!channel&gt;>",
+		"alice@example.com",
+		"Risk score: 72.50",
+	} {
+		if !strings.Contains(details, want) {
+			t.Errorf("Slack message missing %q: %s", want, details)
+		}
 	}
 }
 

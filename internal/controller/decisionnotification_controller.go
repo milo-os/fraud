@@ -318,7 +318,7 @@ func (r *DecisionNotificationReconciler) postToSlack(ctx context.Context, kind n
 	}
 
 	payload := slackMessage{
-		Text:   fmt.Sprintf("%s: %s", kind.slackTitle, details.displayName),
+		Text:   fmt.Sprintf("%s: %s", kind.slackTitle, slackEscape(details.displayName)),
 		Blocks: []slackBlock{mrkdwnSection("*" + kind.slackTitle + "*")},
 		Attachments: []slackAttachment{{
 			Color: kind.slackColor,
