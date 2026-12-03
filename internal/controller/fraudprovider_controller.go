@@ -92,7 +92,15 @@ func (r *FraudProviderReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 
 	switch fp.Spec.Type {
 	case "maxmind":
-		impl = maxmind.NewClient(fp.Spec.Config.Endpoint, accountID, licenseKey)
+		rules := make([]maxmind.SignalRule, 0, len(fp.Spec.Config.Signals))
+		for _, rule := range fp.Spec.Config.Signals {
+			rules = append(rules, maxmind.SignalRule{
+				Signal:        string(rule.Signal),
+				Score:         float64(rule.Score),
+				MinConfidence: rule.MinConfidence,
+			})
+		}
+		impl = maxmind.NewClient(fp.Spec.Config.Endpoint, accountID, licenseKey, maxmind.WithSignalRules(rules))
 	default:
 		// Already validated above, but be defensive.
 		return ctrl.Result{}, fmt.Errorf("unsupported provider type %q", fp.Spec.Type)

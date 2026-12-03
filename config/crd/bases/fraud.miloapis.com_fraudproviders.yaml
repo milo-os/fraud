@@ -85,6 +85,60 @@ spec:
                       endpoint is an optional API endpoint URL override. Useful for testing
                       against mock servers or on-premise deployments.
                     type: string
+                  signals:
+                    description: |-
+                      signals raise the provider's score when specific risk signals in its
+                      response fire, for signals the provider's own score underweights. The
+                      provider's score becomes the highest of its own score and the score of
+                      every signal rule that fires. With no rules, the provider's own score is
+                      used unchanged.
+                    items:
+                      description: SignalRule sets the score a provider reports when
+                        a risk signal fires.
+                      properties:
+                        minConfidence:
+                          description: |-
+                            minConfidence is the lowest confidence, from 1 to 100, at which the
+                            signal counts. For maxmind, only two signals carry a confidence:
+                            AnonymousVPN (ip_address.anonymizer.confidence) and ResidentialProxy
+                            (ip_address.anonymizer.residential.confidence). Any other signal, or a
+                            ResidentialProxy flag without a residential object, has no confidence
+                            and never satisfies a rule that sets this. Unset counts the signal at
+                            any confidence.
+                          maximum: 100
+                          minimum: 1
+                          type: integer
+                        score:
+                          description: |-
+                            score is the lowest score the provider reports when the signal fires.
+                            Pick it against the FraudPolicy thresholds: a score at or above the
+                            REVIEW threshold holds the user for review, and one at or above the
+                            DEACTIVATE threshold rejects them.
+                          maximum: 100
+                          minimum: 0
+                          type: integer
+                        signal:
+                          description: signal is the risk signal this rule applies
+                            to.
+                          enum:
+                          - AnonymousIP
+                          - AnonymousVPN
+                          - HostingProvider
+                          - PublicProxy
+                          - ResidentialProxy
+                          - TorExitNode
+                          - DisposableEmail
+                          - HighRiskEmail
+                          type: string
+                      required:
+                      - score
+                      - signal
+                      type: object
+                    maxItems: 20
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - signal
+                    x-kubernetes-list-type: map
                 type: object
               failurePolicy:
                 default: FailOpen

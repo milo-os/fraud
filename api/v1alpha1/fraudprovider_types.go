@@ -47,6 +47,71 @@ type FraudProviderConfig struct {
 	// Either credentialsRef or credentialsPath must be specified.
 	// +optional
 	CredentialsPath string `json:"credentialsPath,omitempty"`
+
+	// signals raise the provider's score when specific risk signals in its
+	// response fire, for signals the provider's own score underweights. The
+	// provider's score becomes the highest of its own score and the score of
+	// every signal rule that fires. With no rules, the provider's own score is
+	// used unchanged.
+	// +optional
+	// +listType=map
+	// +listMapKey=signal
+	// +kubebuilder:validation:MaxItems=20
+	Signals []SignalRule `json:"signals,omitempty"`
+}
+
+// Signal names a risk signal a provider can report.
+//
+// For maxmind, these read the minFraud Factors or Insights response:
+//   - AnonymousIP: ip_address.anonymizer.is_anonymous
+//   - AnonymousVPN: ip_address.anonymizer.is_anonymous_vpn
+//   - HostingProvider: ip_address.anonymizer.is_hosting_provider
+//   - PublicProxy: ip_address.anonymizer.is_public_proxy
+//   - ResidentialProxy: ip_address.anonymizer.is_residential_proxy
+//   - TorExitNode: ip_address.anonymizer.is_tor_exit_node
+//   - DisposableEmail: email.is_disposable
+//   - HighRiskEmail: email.is_high_risk
+//
+// +kubebuilder:validation:Enum=AnonymousIP;AnonymousVPN;HostingProvider;PublicProxy;ResidentialProxy;TorExitNode;DisposableEmail;HighRiskEmail
+type Signal string
+
+const (
+	SignalAnonymousIP      Signal = "AnonymousIP"
+	SignalAnonymousVPN     Signal = "AnonymousVPN"
+	SignalHostingProvider  Signal = "HostingProvider"
+	SignalPublicProxy      Signal = "PublicProxy"
+	SignalResidentialProxy Signal = "ResidentialProxy"
+	SignalTorExitNode      Signal = "TorExitNode"
+	SignalDisposableEmail  Signal = "DisposableEmail"
+	SignalHighRiskEmail    Signal = "HighRiskEmail"
+)
+
+// SignalRule sets the score a provider reports when a risk signal fires.
+type SignalRule struct {
+	// signal is the risk signal this rule applies to.
+	// +required
+	Signal Signal `json:"signal"`
+
+	// score is the lowest score the provider reports when the signal fires.
+	// Pick it against the FraudPolicy thresholds: a score at or above the
+	// REVIEW threshold holds the user for review, and one at or above the
+	// DEACTIVATE threshold rejects them.
+	// +required
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=100
+	Score int `json:"score"`
+
+	// minConfidence is the lowest confidence, from 1 to 100, at which the
+	// signal counts. For maxmind, only two signals carry a confidence:
+	// AnonymousVPN (ip_address.anonymizer.confidence) and ResidentialProxy
+	// (ip_address.anonymizer.residential.confidence). Any other signal, or a
+	// ResidentialProxy flag without a residential object, has no confidence
+	// and never satisfies a rule that sets this. Unset counts the signal at
+	// any confidence.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100
+	MinConfidence int `json:"minConfidence,omitempty"`
 }
 
 // FraudProviderSpec defines the desired state of FraudProvider.

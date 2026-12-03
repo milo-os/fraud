@@ -26,6 +26,8 @@ type Input struct {
 type Result struct {
 	// Score is the normalized fraud risk score (0-100).
 	Score float64
+	// Signals lists the risk signals that fired in the provider's response.
+	Signals []string
 	// RawResponse is the raw provider response for debugging.
 	RawResponse string
 	// Error is set if the provider call failed.
