@@ -3,6 +3,7 @@ package datasource
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -113,6 +114,8 @@ func TestResolve_RecaptchaScoreValues(t *testing.T) {
 		{"not a number", "high", nil},
 		{"out of range", "1.5", nil},
 		{"negative", "-0.1", nil},
+		{"NaN, which ParseFloat accepts", "NaN", nil},
+		{"infinity", "Inf", nil},
 	}
 
 	for _, tt := range tests {
@@ -139,8 +142,8 @@ func TestResolve_NoSessions(t *testing.T) {
 	t.Parallel()
 
 	input, err := newResolver(t).Resolve(context.Background(), "user-1")
-	if err == nil {
-		t.Fatal("expected an error when the user has no sessions yet")
+	if !errors.Is(err, ErrNoSessions) {
+		t.Fatalf("error = %v, want ErrNoSessions", err)
 	}
 	if input.EmailAddress != "jane@example.com" {
 		t.Errorf("user fields should still resolve, got %q", input.EmailAddress)

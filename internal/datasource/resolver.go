@@ -3,7 +3,9 @@ package datasource
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +31,11 @@ const MaxMindTrackingTokenAnnotation = "iam.miloapis.com/maxmind-tracking-token"
 // metadata auth-ui writes at sign-up. It holds the verified reCAPTCHA v3
 // score as a decimal string. A missing or malformed annotation is non-fatal.
 const RecaptchaScoreAnnotation = "iam.miloapis.com/recaptcha-score"
+
+// ErrNoSessions is returned by Resolve when the user has no Sessions yet. An
+// email sign-up gets its first one only once the user follows the
+// verification link.
+var ErrNoSessions = errors.New("no sessions found")
 
 // Resolver fetches data from the platform's User CRD and the identity Sessions
 // API to build a provider.Input for the fraud evaluation pipeline.
@@ -111,7 +118,7 @@ func (r *Resolver) resolveSession(ctx context.Context, userUID string, input *pr
 	}
 
 	if len(sessions.Items) == 0 {
-		return fmt.Errorf("no sessions found for user %q", userUID)
+		return fmt.Errorf("%w for user %q", ErrNoSessions, userUID)
 	}
 
 	sort.Slice(sessions.Items, func(i, j int) bool {
@@ -137,7 +144,8 @@ func (r *Resolver) resolveSession(ctx context.Context, userUID string, input *pr
 
 	if raw := newestAnnotation(sessions.Items, RecaptchaScoreAnnotation); raw != "" {
 		score, err := strconv.ParseFloat(raw, 64)
-		if err != nil || score < 0 || score > 1 {
+		// ParseFloat accepts "NaN", which fails both range checks.
+		if err != nil || math.IsNaN(score) || score < 0 || score > 1 {
 			logf.FromContext(ctx).Info("ignoring malformed reCAPTCHA score annotation", "user", userUID, "value", raw)
 		} else {
 			input.RecaptchaScore = &score
