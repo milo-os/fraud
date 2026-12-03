@@ -81,7 +81,7 @@ The score travels from sign-up to here like the MaxMind device token:
 
 A missing or invalid token is recorded as `0`, and so is a Google or GitHub sign-up whose signed score was removed or altered on the way back from the IdP. No score is recorded when reCAPTCHA isn't configured or Google couldn't be reached.
 
-An email sign-up gets its first session, which carries the score, the tracking token and the IP address, only when the user follows the verification link. A user with no sessions is waited on for `--first-session-wait` after creation (24h by default; `0` turns it off), checking once a minute after the first two minutes. A user who never verifies is then scored without session data.
+An email sign-up gets its first session, which carries the score, the tracking token and the IP address, only when the user follows the verification link. When the policy uses a `recaptcha` provider, a user with no sessions is waited on for `--first-session-wait` after creation (24h by default; `0` turns it off), checking once a minute after the first two minutes. A user who never verifies is then scored without session data. Policies without a `recaptcha` provider don't wait past the first two minutes.
 
 ```yaml
 spec:

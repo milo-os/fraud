@@ -22,10 +22,13 @@ import (
 	"go.miloapis.com/fraud/internal/provider/recaptcha"
 )
 
+// providerTypeRecaptcha is the FraudProvider type for the reCAPTCHA score.
+const providerTypeRecaptcha = "recaptcha"
+
 // supportedProviderTypes lists the valid provider type values.
 var supportedProviderTypes = map[string]bool{
-	"maxmind":   true,
-	"recaptcha": true,
+	"maxmind":             true,
+	providerTypeRecaptcha: true,
 }
 
 // FraudProviderReconciler reconciles a FraudProvider object.
@@ -92,7 +95,7 @@ func (r *FraudProviderReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 // can't, it returns the condition reason and message to report instead.
 func buildProvider(fp *fraudv1alpha1.FraudProvider) (impl provider.Provider, reason, message string) {
 	switch fp.Spec.Type {
-	case "recaptcha":
+	case providerTypeRecaptcha:
 		var bands []recaptcha.Band
 		missing := 0
 		if cfg := fp.Spec.Config.Recaptcha; cfg != nil {

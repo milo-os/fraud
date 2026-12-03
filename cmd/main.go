@@ -80,7 +80,8 @@ func main() {
 		"Base URL of the staff portal, used for links to users.")
 	flag.DurationVar(&firstSessionWait, "first-session-wait", controller.DefaultFirstSessionWait,
 		"How long after creation a user with no sessions, such as an email sign-up that hasn't "+
-			"verified yet, is waited on before being scored without session data. 0 turns the wait off.")
+			"verified yet, is waited on before being scored without session data, when the policy "+
+			"uses a recaptcha provider. 0 turns the wait off.")
 	flag.DurationVar(&notificationMaxAge, "notification-max-age", 24*time.Hour,
 		"How long after a review or rejection decision staff may still be notified about it.")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
