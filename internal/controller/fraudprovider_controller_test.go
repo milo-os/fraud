@@ -72,6 +72,44 @@ var _ = Describe("FraudProvider Controller", func() {
 		Expect(impl.Name()).To(Equal("maxmind"))
 	})
 
+	It("should register a recaptcha provider without credentials", func() {
+		fp := &fraudv1alpha1.FraudProvider{
+			ObjectMeta: metav1.ObjectMeta{Name: "provider-recaptcha"},
+			Spec: fraudv1alpha1.FraudProviderSpec{
+				Type: "recaptcha",
+				Config: fraudv1alpha1.FraudProviderConfig{
+					Recaptcha: &fraudv1alpha1.RecaptchaConfig{
+						Bands: []fraudv1alpha1.RecaptchaBand{{Below: 50, Score: 10}},
+					},
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, fp)).To(Succeed())
+
+		reconciler := &FraudProviderReconciler{
+			Client:   k8sClient,
+			Scheme:   k8sClient.Scheme(),
+			Registry: registry,
+		}
+		_, err := reconciler.Reconcile(ctx, reconcile.Request{
+			NamespacedName: types.NamespacedName{Name: "provider-recaptcha"},
+		})
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "provider-recaptcha"}, fp)).To(Succeed())
+		cond := meta.FindStatusCondition(fp.Status.Conditions, "Available")
+		Expect(cond).NotTo(BeNil())
+		Expect(cond.Status).To(Equal(metav1.ConditionTrue))
+
+		impl, ok := registry.Get("provider-recaptcha")
+		Expect(ok).To(BeTrue())
+		Expect(impl.Name()).To(Equal("recaptcha"))
+
+		low := 0.1
+		result := impl.Evaluate(ctx, provider.Input{RecaptchaScore: &low})
+		Expect(result.Score).To(Equal(10.0))
+	})
+
 	It("should set Available=False when credentialsPath is not set", func() {
 		fp := &fraudv1alpha1.FraudProvider{
 			ObjectMeta: metav1.ObjectMeta{Name: "provider-no-path"},

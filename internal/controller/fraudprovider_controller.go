@@ -19,11 +19,16 @@ import (
 	fraudv1alpha1 "go.miloapis.com/fraud/api/v1alpha1"
 	"go.miloapis.com/fraud/internal/provider"
 	"go.miloapis.com/fraud/internal/provider/maxmind"
+	"go.miloapis.com/fraud/internal/provider/recaptcha"
 )
+
+// providerTypeRecaptcha is the FraudProvider type for the reCAPTCHA score.
+const providerTypeRecaptcha = "recaptcha"
 
 // supportedProviderTypes lists the valid provider type values.
 var supportedProviderTypes = map[string]bool{
-	"maxmind": true,
+	"maxmind":             true,
+	providerTypeRecaptcha: true,
 }
 
 // FraudProviderReconciler reconciles a FraudProvider object.
@@ -61,49 +66,9 @@ func (r *FraudProviderReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 			fmt.Sprintf("provider type %q is not supported", fp.Spec.Type))
 	}
 
-	// Load credentials from the path declared in the FraudProvider spec.
-	credPath := fp.Spec.Config.CredentialsPath
-	if credPath == "" {
-		return r.setProviderError(ctx, &fp, "CredentialsNotConfigured",
-			"spec.config.credentialsPath is not set")
-	}
-
-	accountIDBytes, err := os.ReadFile(filepath.Join(credPath, "accountID"))
-	if err != nil {
-		return r.setProviderError(ctx, &fp, "CredentialsReadError",
-			fmt.Sprintf("failed to read accountID from %s: %v", credPath, err))
-	}
-
-	licenseKeyBytes, err := os.ReadFile(filepath.Join(credPath, "licenseKey"))
-	if err != nil {
-		return r.setProviderError(ctx, &fp, "CredentialsReadError",
-			fmt.Sprintf("failed to read licenseKey from %s: %v", credPath, err))
-	}
-
-	accountID := strings.TrimSpace(string(accountIDBytes))
-	licenseKey := strings.TrimSpace(string(licenseKeyBytes))
-
-	if accountID == "" || licenseKey == "" {
-		return r.setProviderError(ctx, &fp, "InvalidCredentials", "credentials are missing accountID and/or licenseKey")
-	}
-
-	// Bootstrap the provider client based on type.
-	var impl provider.Provider
-
-	switch fp.Spec.Type {
-	case "maxmind":
-		rules := make([]maxmind.SignalRule, 0, len(fp.Spec.Config.Signals))
-		for _, rule := range fp.Spec.Config.Signals {
-			rules = append(rules, maxmind.SignalRule{
-				Signal:        string(rule.Signal),
-				Score:         float64(rule.Score),
-				MinConfidence: rule.MinConfidence,
-			})
-		}
-		impl = maxmind.NewClient(fp.Spec.Config.Endpoint, accountID, licenseKey, maxmind.WithSignalRules(rules))
-	default:
-		// Already validated above, but be defensive.
-		return ctrl.Result{}, fmt.Errorf("unsupported provider type %q", fp.Spec.Type)
+	impl, reason, message := buildProvider(&fp)
+	if reason != "" {
+		return r.setProviderError(ctx, &fp, reason, message)
 	}
 
 	r.Registry.Register(fp.Name, impl)
@@ -124,6 +89,71 @@ func (r *FraudProviderReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	log.Info("provider registered", "name", fp.Name, "type", fp.Spec.Type)
 
 	return ctrl.Result{}, nil
+}
+
+// buildProvider creates the provider client for a FraudProvider. When it
+// can't, it returns the condition reason and message to report instead.
+func buildProvider(fp *fraudv1alpha1.FraudProvider) (impl provider.Provider, reason, message string) {
+	switch fp.Spec.Type {
+	case providerTypeRecaptcha:
+		var bands []recaptcha.Band
+		missing := 0
+		if cfg := fp.Spec.Config.Recaptcha; cfg != nil {
+			for _, band := range cfg.Bands {
+				bands = append(bands, recaptcha.Band{Below: band.Below, Score: float64(band.Score)})
+			}
+			missing = cfg.MissingScore
+		}
+
+		return recaptcha.New(bands, float64(missing)), "", ""
+
+	case "maxmind":
+		accountID, licenseKey, reason, message := loadMaxMindCredentials(fp.Spec.Config.CredentialsPath)
+		if reason != "" {
+			return nil, reason, message
+		}
+
+		rules := make([]maxmind.SignalRule, 0, len(fp.Spec.Config.Signals))
+		for _, rule := range fp.Spec.Config.Signals {
+			rules = append(rules, maxmind.SignalRule{
+				Signal:        string(rule.Signal),
+				Score:         float64(rule.Score),
+				MinConfidence: rule.MinConfidence,
+			})
+		}
+
+		return maxmind.NewClient(fp.Spec.Config.Endpoint, accountID, licenseKey, maxmind.WithSignalRules(rules)), "", ""
+	}
+
+	// Already validated by the caller, but be defensive.
+	return nil, "UnsupportedType", fmt.Sprintf("provider type %q is not supported", fp.Spec.Type)
+}
+
+// loadMaxMindCredentials reads the accountID and licenseKey files from the
+// credentials directory declared in the FraudProvider spec.
+func loadMaxMindCredentials(credPath string) (accountID, licenseKey, reason, message string) {
+	if credPath == "" {
+		return "", "", "CredentialsNotConfigured", "spec.config.credentialsPath is not set"
+	}
+
+	accountIDBytes, err := os.ReadFile(filepath.Join(credPath, "accountID"))
+	if err != nil {
+		return "", "", "CredentialsReadError", fmt.Sprintf("failed to read accountID from %s: %v", credPath, err)
+	}
+
+	licenseKeyBytes, err := os.ReadFile(filepath.Join(credPath, "licenseKey"))
+	if err != nil {
+		return "", "", "CredentialsReadError", fmt.Sprintf("failed to read licenseKey from %s: %v", credPath, err)
+	}
+
+	accountID = strings.TrimSpace(string(accountIDBytes))
+	licenseKey = strings.TrimSpace(string(licenseKeyBytes))
+
+	if accountID == "" || licenseKey == "" {
+		return "", "", "InvalidCredentials", "credentials are missing accountID and/or licenseKey"
+	}
+
+	return accountID, licenseKey, "", ""
 }
 
 // setProviderError deregisters the provider and sets a failed condition.

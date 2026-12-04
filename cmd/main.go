@@ -61,6 +61,7 @@ func main() {
 	var platformKubeconfig string
 	var notificationSupportEmail, reviewEmailTemplate, rejectionEmailTemplate, emailNamespace, staffPortalURL string
 	var notificationMaxAge time.Duration
+	var firstSessionWait time.Duration
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&platformKubeconfig, "milo-kubeconfig", "",
 		"Path to a kubeconfig file for the Milo API server. "+
@@ -77,6 +78,10 @@ func main() {
 		"Namespace in the Milo API server where Email resources are created.")
 	flag.StringVar(&staffPortalURL, "staff-portal-url", "https://staff.datum.net",
 		"Base URL of the staff portal, used for links to users.")
+	flag.DurationVar(&firstSessionWait, "first-session-wait", controller.DefaultFirstSessionWait,
+		"How long after creation a user with no sessions, such as an email sign-up that hasn't "+
+			"verified yet, is waited on before being scored without session data, when the policy "+
+			"uses a recaptcha provider. 0 turns the wait off.")
 	flag.DurationVar(&notificationMaxAge, "notification-max-age", 24*time.Hour,
 		"How long after a review or rejection decision staff may still be notified about it.")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
@@ -260,6 +265,8 @@ func main() {
 		Recorder: mgr.GetEventRecorder("fraudevaluation-controller"),
 		Registry: registry,
 		Resolver: datasource.NewResolver(mgr.GetClient()),
+
+		FirstSessionWait: firstSessionWait,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "FraudEvaluation")
 		os.Exit(1)

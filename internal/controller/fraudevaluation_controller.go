@@ -3,6 +3,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -42,6 +43,14 @@ const (
 	// a session record to become available for a recent user.
 	sessionDataRetryDelay = 5 * time.Second
 
+	// firstSessionRetryDelay is the requeue interval when waiting, past
+	// recentUserThreshold, for a user's first session to exist.
+	firstSessionRetryDelay = time.Minute
+
+	// DefaultFirstSessionWait is the default for
+	// FraudEvaluationReconciler.FirstSessionWait.
+	DefaultFirstSessionWait = 24 * time.Hour
+
 	// controllerFieldOwner is the field manager name used for Server-Side Apply tracking.
 	controllerFieldOwner = "fraudevaluation-controller"
 )
@@ -61,6 +70,14 @@ type FraudEvaluationReconciler struct {
 	Recorder events.EventRecorder
 	Registry *provider.Registry
 	Resolver *datasource.Resolver
+
+	// FirstSessionWait is how long after creation a user with no sessions
+	// is waited on before being scored without session data, when the
+	// policy uses a reCAPTCHA provider. An email sign-up has no session
+	// until the user follows the verification link, and that session
+	// carries the reCAPTCHA score. Other policies keep the two-minute
+	// window. Zero turns the wait off.
+	FirstSessionWait time.Duration
 }
 
 // +kubebuilder:rbac:groups=fraud.miloapis.com,resources=fraudevaluations,verbs=get;list;watch;create;update;patch
@@ -131,7 +148,7 @@ func (r *FraudEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	}
 
 	// 5. Resolve provider input from platform data sources.
-	input, retry := r.resolveInput(ctx, &eval)
+	input, retry := r.resolveInput(ctx, &eval, r.policyUsesRecaptcha(ctx, &policy))
 	if retry != nil {
 		return *retry, nil
 	}
@@ -340,12 +357,35 @@ func (r *FraudEvaluationReconciler) runProviders(
 	return results, maxScore, degraded, ""
 }
 
-// resolveInput resolves the provider input from platform data sources. If audit
-// data is missing and the user was created recently, it returns a requeue result
-// so the reconciler can retry. Otherwise it returns the (possibly partial) input.
+// policyUsesRecaptcha reports whether any stage of the policy calls a
+// reCAPTCHA provider, whose score only exists once the user has a session.
+// A provider that can't be fetched counts as not reCAPTCHA; runStages then
+// reports the missing provider.
+func (r *FraudEvaluationReconciler) policyUsesRecaptcha(ctx context.Context, policy *fraudv1alpha1.FraudPolicy) bool {
+	for _, stage := range policy.Spec.Stages {
+		for _, sp := range stage.Providers {
+			var fp fraudv1alpha1.FraudProvider
+			if err := r.Get(ctx, types.NamespacedName{Name: sp.ProviderRef.Name}, &fp); err != nil {
+				continue
+			}
+			if fp.Spec.Type == providerTypeRecaptcha {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// resolveInput resolves the provider input from platform data sources. If
+// session data is missing it returns a requeue result while the user is under
+// recentUserThreshold old, or, when waitForFirstSession is set, has no
+// sessions at all and is under FirstSessionWait old. Otherwise it returns the
+// (possibly partial) input.
 func (r *FraudEvaluationReconciler) resolveInput(
 	ctx context.Context,
 	eval *fraudv1alpha1.FraudEvaluation,
+	waitForFirstSession bool,
 ) (provider.Input, *ctrl.Result) {
 	log := logf.FromContext(ctx)
 
@@ -359,15 +399,29 @@ func (r *FraudEvaluationReconciler) resolveInput(
 	}
 
 	// Session data is incomplete. For recent users, requeue to allow the
-	// first session to land before calling providers.
+	// first session to land before calling providers. When the policy
+	// scores the reCAPTCHA result, a user with no sessions at all, such as
+	// an email sign-up that hasn't followed the verification link yet, is
+	// waited on for longer, since the score only arrives with that
+	// session. A failed Sessions list isn't, so an API outage can't hold
+	// every new user back.
 	var user iamv1alpha1.User
 	if userErr := r.Get(ctx, types.NamespacedName{Name: eval.Spec.UserRef.Name}, &user); userErr == nil {
-		if time.Since(user.CreationTimestamp.Time) < recentUserThreshold {
+		age := time.Since(user.CreationTimestamp.Time)
+
+		switch {
+		case age < recentUserThreshold:
 			log.Info("session data incomplete for recent user, will retry",
 				"user", eval.Spec.UserRef.Name,
-				"userAge", time.Since(user.CreationTimestamp.Time).Round(time.Second))
+				"userAge", age.Round(time.Second))
 
 			return input, &ctrl.Result{RequeueAfter: sessionDataRetryDelay}
+		case waitForFirstSession && errors.Is(err, datasource.ErrNoSessions) && age < r.FirstSessionWait:
+			log.V(1).Info("user has no sessions yet, waiting for the first one",
+				"user", eval.Spec.UserRef.Name,
+				"userAge", age.Round(time.Second))
+
+			return input, &ctrl.Result{RequeueAfter: firstSessionRetryDelay}
 		}
 	}
 

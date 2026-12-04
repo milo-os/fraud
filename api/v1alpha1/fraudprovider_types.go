@@ -58,6 +58,49 @@ type FraudProviderConfig struct {
 	// +listMapKey=signal
 	// +kubebuilder:validation:MaxItems=20
 	Signals []SignalRule `json:"signals,omitempty"`
+
+	// recaptcha configures a provider of type recaptcha.
+	// +optional
+	Recaptcha *RecaptchaConfig `json:"recaptcha,omitempty"`
+}
+
+// RecaptchaConfig sets how a recaptcha provider turns the reCAPTCHA v3 score
+// auth-ui verified at sign-up (0.0 likely bot, 1.0 likely human) into a
+// fraud score (0 to 100 risk). A missing or invalid token is recorded as a
+// reCAPTCHA score of 0.
+type RecaptchaConfig struct {
+	// bands map low reCAPTCHA scores to fraud scores. The provider reports
+	// the highest score of every band the user's reCAPTCHA score falls
+	// into, or 0 when it falls into none.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=10
+	Bands []RecaptchaBand `json:"bands,omitempty"`
+
+	// missingScore is the fraud score reported when no reCAPTCHA score was
+	// recorded for the user, for example when reCAPTCHA isn't configured or
+	// Google couldn't be reached.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=100
+	MissingScore int `json:"missingScore,omitempty"`
+}
+
+// RecaptchaBand maps reCAPTCHA scores below a cut-off to a fraud score.
+type RecaptchaBand struct {
+	// below is the reCAPTCHA score, times 100, under which the band applies:
+	// 50 matches scores under 0.5.
+	// +required
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100
+	Below int `json:"below"`
+
+	// score is the fraud score the band reports. Pick it against the
+	// FraudPolicy thresholds, as for signal rules.
+	// +required
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=100
+	Score int `json:"score"`
 }
 
 // Signal names a risk signal a provider can report.
@@ -116,9 +159,11 @@ type SignalRule struct {
 
 // FraudProviderSpec defines the desired state of FraudProvider.
 type FraudProviderSpec struct {
-	// type is the fraud detection provider type. For v1, only "maxmind" is supported.
+	// type is the fraud detection provider type: "maxmind" for MaxMind
+	// minFraud, or "recaptcha" for the reCAPTCHA score auth-ui verified at
+	// sign-up.
 	// +required
-	// +kubebuilder:validation:Enum=maxmind
+	// +kubebuilder:validation:Enum=maxmind;recaptcha
 	Type string `json:"type"`
 
 	// config holds provider-specific configuration such as endpoint and credentials.

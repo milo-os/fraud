@@ -3,8 +3,11 @@ package datasource
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -22,6 +25,17 @@ import (
 // MaxMind as device.tracking_token. Missing annotation is non-fatal —
 // fraud evaluation continues with the other signals.
 const MaxMindTrackingTokenAnnotation = "iam.miloapis.com/maxmind-tracking-token"
+
+// RecaptchaScoreAnnotation is the milo Session annotation key that
+// auth-provider-zitadel populates from the recaptcha/score Zitadel session
+// metadata auth-ui writes at sign-up. It holds the verified reCAPTCHA v3
+// score as a decimal string. A missing or malformed annotation is non-fatal.
+const RecaptchaScoreAnnotation = "iam.miloapis.com/recaptcha-score"
+
+// ErrNoSessions is returned by Resolve when the user has no Sessions yet. An
+// email sign-up gets its first one only once the user follows the
+// verification link.
+var ErrNoSessions = errors.New("no sessions found")
 
 // Resolver fetches data from the platform's User CRD and the identity Sessions
 // API to build a provider.Input for the fraud evaluation pipeline.
@@ -62,6 +76,7 @@ func (r *Resolver) Resolve(ctx context.Context, userUID string) (provider.Input,
 		"ip", input.IPAddress,
 		"userAgent", input.UserAgent,
 		"hasTrackingToken", input.TrackingToken != "",
+		"hasRecaptchaScore", input.RecaptchaScore != nil,
 	)
 
 	return input, sessionErr
@@ -89,6 +104,11 @@ func (r *Resolver) resolveUser(ctx context.Context, userUID string, input *provi
 // most recent one (LastUpdatedAt desc, then CreatedAt desc), and copies the
 // IP and UserAgent into input.
 //
+// The sign-up annotations (tracking token, reCAPTCHA score) are only written
+// on the session created at sign-up, so a later session, such as a passkey
+// sign-in, can be the most recent one without them. Each is read from the
+// most recent session that carries it.
+//
 // The Sessions API is an aggregated apiserver; the manager client is configured
 // to bypass the cache for this type via Cache.DisableFor in main.go.
 func (r *Resolver) resolveSession(ctx context.Context, userUID string, input *provider.Input) error {
@@ -98,7 +118,7 @@ func (r *Resolver) resolveSession(ctx context.Context, userUID string, input *pr
 	}
 
 	if len(sessions.Items) == 0 {
-		return fmt.Errorf("no sessions found for user %q", userUID)
+		return fmt.Errorf("%w for user %q", ErrNoSessions, userUID)
 	}
 
 	sort.Slice(sessions.Items, func(i, j int) bool {
@@ -117,9 +137,32 @@ func (r *Resolver) resolveSession(ctx context.Context, userUID string, input *pr
 	latest := sessions.Items[0]
 	input.IPAddress = latest.Status.IP
 	input.UserAgent = latest.Status.UserAgent
-	if token := latest.Annotations[MaxMindTrackingTokenAnnotation]; token != "" {
+
+	if token := newestAnnotation(sessions.Items, MaxMindTrackingTokenAnnotation); token != "" {
 		input.TrackingToken = token
 	}
 
+	if raw := newestAnnotation(sessions.Items, RecaptchaScoreAnnotation); raw != "" {
+		score, err := strconv.ParseFloat(raw, 64)
+		// ParseFloat accepts "NaN", which fails both range checks.
+		if err != nil || math.IsNaN(score) || score < 0 || score > 1 {
+			logf.FromContext(ctx).Info("ignoring malformed reCAPTCHA score annotation", "user", userUID, "value", raw)
+		} else {
+			input.RecaptchaScore = &score
+		}
+	}
+
 	return nil
+}
+
+// newestAnnotation returns the value of key on the first session that has a
+// non-empty one. sessions must be sorted newest first.
+func newestAnnotation(sessions []identityv1alpha1.Session, key string) string {
+	for _, s := range sessions {
+		if v := s.Annotations[key]; v != "" {
+			return v
+		}
+	}
+
+	return ""
 }
