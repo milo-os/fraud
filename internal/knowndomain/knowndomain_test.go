@@ -5,6 +5,9 @@ import (
 	"slices"
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	iamv1alpha1 "go.miloapis.com/milo/pkg/apis/iam/v1alpha1"
 	resourcemanagerv1alpha1 "go.miloapis.com/milo/pkg/apis/resourcemanager/v1alpha1"
 )
 
@@ -51,5 +54,28 @@ func TestIndexOrganizationEmailDomain(t *testing.T) {
 	}
 	if got := IndexOrganizationEmailDomain(&resourcemanagerv1alpha1.Organization{}); got != nil {
 		t.Errorf("IndexOrganizationEmailDomain() without joining = %v, want nil", got)
+	}
+}
+
+func TestVouches(t *testing.T) {
+	t.Parallel()
+
+	approved := func() *iamv1alpha1.User {
+		return &iamv1alpha1.User{Status: iamv1alpha1.UserStatus{
+			PlatformAccess:    iamv1alpha1.PlatformAccessStateApproved,
+			EmailVerification: iamv1alpha1.EmailVerificationStateVerified,
+			State:             iamv1alpha1.UserStateActive,
+		}}
+	}
+
+	if !Vouches(approved()) {
+		t.Error("an approved, verified, active user doesn't vouch")
+	}
+
+	deleting := approved()
+	now := metav1.Now()
+	deleting.DeletionTimestamp = &now
+	if Vouches(deleting) {
+		t.Error("a user being deleted vouches")
 	}
 }

@@ -90,9 +90,12 @@ func IndexOrganizationEmailDomain(obj client.Object) []string {
 }
 
 // Vouches reports whether user counts towards their email domain being known:
-// an active user with a verified email address and approved platform access.
+// an active user with a verified email address and approved platform access,
+// who isn't being deleted. A User being deleted can still have approved access
+// and an active state until it's gone, so it must not count.
 func Vouches(user *iamv1alpha1.User) bool {
-	return user.Status.PlatformAccess == iamv1alpha1.PlatformAccessStateApproved &&
+	return user.DeletionTimestamp == nil &&
+		user.Status.PlatformAccess == iamv1alpha1.PlatformAccessStateApproved &&
 		user.Status.EmailVerification == iamv1alpha1.EmailVerificationStateVerified &&
 		user.Status.State != iamv1alpha1.UserStateInactive
 }

@@ -30,6 +30,7 @@ type domainUser struct {
 	access      iamv1alpha1.PlatformAccessState
 	verified    bool
 	inactive    bool
+	deleting    bool
 }
 
 func (u domainUser) object() *iamv1alpha1.User {
@@ -43,6 +44,11 @@ func (u domainUser) object() *iamv1alpha1.User {
 	}
 	if u.inactive {
 		user.Status.State = iamv1alpha1.UserStateInactive
+	}
+	if u.deleting {
+		now := metav1.Now()
+		user.DeletionTimestamp = &now
+		user.Finalizers = []string{"test"}
 	}
 
 	return user
@@ -179,6 +185,17 @@ func TestCheckKnownDomain(t *testing.T) {
 			},
 			decision:    fraudv1alpha1.DecisionReview,
 			wantMessage: "No other approved users have unikraft.com; the policy needs 1.",
+		},
+		{
+			name: "a user being deleted doesn't vouch",
+			cfg:  &fraudv1alpha1.KnownDomainsConfig{MinApprovedUsers: 1},
+			user: newAt("abdallah@unikraft.com"),
+			others: []domainUser{
+				{name: "leaving", email: "alex@unikraft.com", access: iamv1alpha1.PlatformAccessStateApproved, verified: true, deleting: true},
+			},
+			decision:     fraudv1alpha1.DecisionReview,
+			wantApproved: 0,
+			wantMessage:  "No other approved users have unikraft.com; the policy needs 1.",
 		},
 		{
 			name:         "the user doesn't vouch for themselves",
@@ -459,15 +476,17 @@ func TestReconcile_KnownDomainLowersDecision(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name         string
-		score        float64
-		trustedOnly  bool
-		verifiedOnly bool
-		wantDecision string
-		wantState    iamv1alpha1.PlatformAccessState
-		wantLowered  string
+		name            string
+		score           float64
+		trustedOnly     bool
+		verifiedOnly    bool
+		voucherDeleting bool
+		wantDecision    string
+		wantState       iamv1alpha1.PlatformAccessState
+		wantLowered     string
 	}{
 		{name: "known domain: review becomes accepted", score: 75, wantDecision: fraudv1alpha1.DecisionAccepted, wantState: iamv1alpha1.PlatformAccessStateApproved, wantLowered: fraudv1alpha1.DecisionReview},
+		{name: "known domain: a departing colleague doesn't vouch", score: 75, voucherDeleting: true, wantDecision: fraudv1alpha1.DecisionReview, wantState: iamv1alpha1.PlatformAccessStatePending},
 		{name: "known domain: deactivate stands", score: 95, wantDecision: fraudv1alpha1.DecisionDeactivate, wantState: iamv1alpha1.PlatformAccessStateSuspended},
 		{name: "trusted domain: review becomes accepted", score: 75, trustedOnly: true, wantDecision: fraudv1alpha1.DecisionAccepted, wantState: iamv1alpha1.PlatformAccessStateApproved, wantLowered: fraudv1alpha1.DecisionReview},
 		{name: "verified domain: deactivate becomes review", score: 95, verifiedOnly: true, wantDecision: fraudv1alpha1.DecisionReview, wantState: iamv1alpha1.PlatformAccessStatePending, wantLowered: fraudv1alpha1.DecisionDeactivate},
@@ -482,7 +501,9 @@ func TestReconcile_KnownDomainLowersDecision(t *testing.T) {
 			// The domain is known through an approved colleague, or trusted
 			// by a TrustedDomain or verified by an organization on a policy
 			// without a knownDomains check.
-			var voucher client.Object = approvedAt("u1", "alex@unikraft.com").object()
+			colleague := approvedAt("u1", "alex@unikraft.com")
+			colleague.deleting = tt.voucherDeleting
+			var voucher client.Object = colleague.object()
 			check := &fraudv1alpha1.KnownDomainsConfig{MinApprovedUsers: 1}
 			switch {
 			case tt.trustedOnly:
