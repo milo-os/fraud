@@ -23,3 +23,6 @@ resources:
 - fraudprovider_admin_role.yaml
 - fraudprovider_editor_role.yaml
 - fraudprovider_viewer_role.yaml
+- trusteddomain_admin_role.yaml
+- trusteddomain_editor_role.yaml
+- trusteddomain_viewer_role.yaml

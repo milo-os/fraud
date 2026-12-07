@@ -9,3 +9,4 @@ resources:
   - fraudpolicy.yaml
   - fraudprovider.yaml
   - fraudevaluation.yaml
+  - trusteddomain.yaml

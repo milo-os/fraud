@@ -17,3 +17,6 @@ spec:
     - fraud.miloapis.com/fraudevaluations.list
     - fraud.miloapis.com/fraudevaluations.get
     - fraud.miloapis.com/fraudevaluations.watch
+    - fraud.miloapis.com/trusteddomains.list
+    - fraud.miloapis.com/trusteddomains.get
+    - fraud.miloapis.com/trusteddomains.watch

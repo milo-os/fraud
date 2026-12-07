@@ -1,0 +1,6 @@
+apiVersion: fraud.miloapis.com/v1alpha1
+kind: TrustedDomain
+metadata:
+  name: example.com
+spec:
+  reason: Example Corp, design partner since 2026

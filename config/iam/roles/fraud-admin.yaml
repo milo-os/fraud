@@ -22,3 +22,7 @@ spec:
     - fraud.miloapis.com/fraudevaluations.update
     - fraud.miloapis.com/fraudevaluations.delete
     - fraud.miloapis.com/fraudevaluations.patch
+    - fraud.miloapis.com/trusteddomains.create
+    - fraud.miloapis.com/trusteddomains.update
+    - fraud.miloapis.com/trusteddomains.delete
+    - fraud.miloapis.com/trusteddomains.patch
