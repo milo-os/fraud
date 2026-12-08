@@ -15,9 +15,9 @@ func TestDomain(t *testing.T) {
 	t.Parallel()
 
 	for email, want := range map[string]string{
-		"abdallah@unikraft.com":    "unikraft.com",
-		"Abdallah@Unikraft.COM":    "unikraft.com",
-		" a@unikraft.com. ":        "unikraft.com",
+		"jordan@acme.com":          "acme.com",
+		"Jordan@Acme.COM":          "acme.com",
+		" a@acme.com. ":            "acme.com",
 		"odd\"@\"name@example.com": "example.com",
 		"no-at-sign":               "",
 		"":                         "",
@@ -36,7 +36,7 @@ func TestIsFreeEmail(t *testing.T) {
 			t.Errorf("IsFreeEmail(%q) = false, want true", d)
 		}
 	}
-	for _, d := range []string{"unikraft.com", "datum.net", ""} {
+	for _, d := range []string{"acme.com", "datum.net", ""} {
 		if IsFreeEmail(d) {
 			t.Errorf("IsFreeEmail(%q) = true, want false", d)
 		}
@@ -47,9 +47,9 @@ func TestIndexOrganizationEmailDomain(t *testing.T) {
 	t.Parallel()
 
 	org := &resourcemanagerv1alpha1.Organization{Spec: resourcemanagerv1alpha1.OrganizationSpec{
-		EmailDomainJoining: &resourcemanagerv1alpha1.OrganizationEmailDomainJoining{Domains: []string{"Unikraft.com.", "unikraft.io", ""}},
+		EmailDomainJoining: &resourcemanagerv1alpha1.OrganizationEmailDomainJoining{Domains: []string{"Acme.com.", "acme.io", ""}},
 	}}
-	if got, want := IndexOrganizationEmailDomain(org), []string{"unikraft.com", "unikraft.io"}; !slices.Equal(got, want) {
+	if got, want := IndexOrganizationEmailDomain(org), []string{"acme.com", "acme.io"}; !slices.Equal(got, want) {
 		t.Errorf("IndexOrganizationEmailDomain() = %v, want %v", got, want)
 	}
 	if got := IndexOrganizationEmailDomain(&resourcemanagerv1alpha1.Organization{}); got != nil {

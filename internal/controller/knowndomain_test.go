@@ -74,7 +74,7 @@ func joiningOrg(name string, verified bool, domains ...string) *resourcemanagerv
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        name,
 			Generation:  2,
-			Annotations: map[string]string{"kubernetes.io/display-name": "Unikraft"},
+			Annotations: map[string]string{"kubernetes.io/display-name": "Acme"},
 		},
 		Spec: resourcemanagerv1alpha1.OrganizationSpec{
 			EmailDomainJoining: &resourcemanagerv1alpha1.OrganizationEmailDomainJoining{Domains: domains},
@@ -148,80 +148,80 @@ func TestCheckKnownDomain(t *testing.T) {
 	}{
 		{
 			name:     "no check in the policy",
-			user:     newAt("abdallah@unikraft.com"),
-			others:   []domainUser{approvedAt("u1", "alex@unikraft.com")},
+			user:     newAt("jordan@acme.com"),
+			others:   []domainUser{approvedAt("u1", "alex@acme.com")},
 			decision: fraudv1alpha1.DecisionReview,
 			wantNil:  true,
 		},
 		{
 			name:         "colleague of an approved user skips review",
 			cfg:          &fraudv1alpha1.KnownDomainsConfig{},
-			user:         newAt("abdallah@unikraft.com"),
-			others:       []domainUser{approvedAt("u1", "alex@unikraft.com"), approvedAt("u2", "Sam@Unikraft.com")},
+			user:         newAt("jordan@acme.com"),
+			others:       []domainUser{approvedAt("u1", "alex@acme.com"), approvedAt("u2", "Sam@Acme.com")},
 			decision:     fraudv1alpha1.DecisionReview,
 			wantApproved: 2,
 			wantLowered:  fraudv1alpha1.DecisionReview,
-			wantMessage:  "Approved without review: 2 other approved users have unikraft.com.",
+			wantMessage:  "Approved without review: 2 other approved users have acme.com.",
 		},
 		{
 			name:         "deactivate still stands",
 			cfg:          &fraudv1alpha1.KnownDomainsConfig{},
-			user:         newAt("abdallah@unikraft.com"),
-			others:       []domainUser{approvedAt("u1", "alex@unikraft.com")},
+			user:         newAt("jordan@acme.com"),
+			others:       []domainUser{approvedAt("u1", "alex@acme.com")},
 			decision:     fraudv1alpha1.DecisionDeactivate,
 			wantApproved: 1,
-			wantMessage:  "1 other approved user has unikraft.com.",
+			wantMessage:  "1 other approved user has acme.com.",
 		},
 		{
 			name: "only approved, verified, active users vouch",
 			cfg:  &fraudv1alpha1.KnownDomainsConfig{},
-			user: newAt("abdallah@unikraft.com"),
+			user: newAt("jordan@acme.com"),
 			others: []domainUser{
-				{name: "pending", email: "a@unikraft.com", access: iamv1alpha1.PlatformAccessStatePending, verified: true},
-				{name: "rejected", email: "b@unikraft.com", access: iamv1alpha1.PlatformAccessStateRejected, verified: true},
-				{name: "unverified", email: "c@unikraft.com", access: iamv1alpha1.PlatformAccessStateApproved},
-				{name: "inactive", email: "d@unikraft.com", access: iamv1alpha1.PlatformAccessStateApproved, verified: true, inactive: true},
+				{name: "pending", email: "a@acme.com", access: iamv1alpha1.PlatformAccessStatePending, verified: true},
+				{name: "rejected", email: "b@acme.com", access: iamv1alpha1.PlatformAccessStateRejected, verified: true},
+				{name: "unverified", email: "c@acme.com", access: iamv1alpha1.PlatformAccessStateApproved},
+				{name: "inactive", email: "d@acme.com", access: iamv1alpha1.PlatformAccessStateApproved, verified: true, inactive: true},
 				approvedAt("elsewhere", "e@example-corp.com"),
 			},
 			decision:    fraudv1alpha1.DecisionReview,
-			wantMessage: "No other approved users have unikraft.com; the policy needs 1.",
+			wantMessage: "No other approved users have acme.com; the policy needs 1.",
 		},
 		{
 			name: "a user being deleted doesn't vouch",
 			cfg:  &fraudv1alpha1.KnownDomainsConfig{MinApprovedUsers: 1},
-			user: newAt("abdallah@unikraft.com"),
+			user: newAt("jordan@acme.com"),
 			others: []domainUser{
-				{name: "leaving", email: "alex@unikraft.com", access: iamv1alpha1.PlatformAccessStateApproved, verified: true, deleting: true},
+				{name: "leaving", email: "alex@acme.com", access: iamv1alpha1.PlatformAccessStateApproved, verified: true, deleting: true},
 			},
 			decision:     fraudv1alpha1.DecisionReview,
 			wantApproved: 0,
-			wantMessage:  "No other approved users have unikraft.com; the policy needs 1.",
+			wantMessage:  "No other approved users have acme.com; the policy needs 1.",
 		},
 		{
 			name:         "the user doesn't vouch for themselves",
 			cfg:          &fraudv1alpha1.KnownDomainsConfig{},
-			user:         domainUser{name: newUser, email: "abdallah@unikraft.com", access: iamv1alpha1.PlatformAccessStateApproved, verified: true},
+			user:         domainUser{name: newUser, email: "jordan@acme.com", access: iamv1alpha1.PlatformAccessStateApproved, verified: true},
 			decision:     fraudv1alpha1.DecisionReview,
 			wantApproved: 0,
-			wantMessage:  "No other approved users have unikraft.com; the policy needs 1.",
+			wantMessage:  "No other approved users have acme.com; the policy needs 1.",
 		},
 		{
 			name:         "fewer approved users than the policy needs",
 			cfg:          &fraudv1alpha1.KnownDomainsConfig{MinApprovedUsers: 3},
-			user:         newAt("abdallah@unikraft.com"),
-			others:       []domainUser{approvedAt("u1", "alex@unikraft.com"), approvedAt("u2", "sam@unikraft.com")},
+			user:         newAt("jordan@acme.com"),
+			others:       []domainUser{approvedAt("u1", "alex@acme.com"), approvedAt("u2", "sam@acme.com")},
 			decision:     fraudv1alpha1.DecisionReview,
 			wantApproved: 2,
-			wantMessage:  "2 other approved users have unikraft.com; the policy needs 3.",
+			wantMessage:  "2 other approved users have acme.com; the policy needs 3.",
 		},
 		{
 			name:         "the user's own email isn't verified",
 			cfg:          &fraudv1alpha1.KnownDomainsConfig{},
-			user:         domainUser{name: newUser, email: "abdallah@unikraft.com"},
-			others:       []domainUser{approvedAt("u1", "alex@unikraft.com")},
+			user:         domainUser{name: newUser, email: "jordan@acme.com"},
+			others:       []domainUser{approvedAt("u1", "alex@acme.com")},
 			decision:     fraudv1alpha1.DecisionReview,
 			wantApproved: 1,
-			wantMessage:  "1 other approved user has unikraft.com, but this user's email address isn't verified.",
+			wantMessage:  "1 other approved user has acme.com, but this user's email address isn't verified.",
 		},
 		{
 			name:        "free email provider",
@@ -241,55 +241,55 @@ func TestCheckKnownDomain(t *testing.T) {
 		},
 		{
 			name:        "trusted domain skips review without a policy check",
-			user:        newAt("abdallah@unikraft.com"),
-			trusted:     []string{"unikraft.com"},
+			user:        newAt("jordan@acme.com"),
+			trusted:     []string{"acme.com"},
 			decision:    fraudv1alpha1.DecisionReview,
 			wantTrusted: true,
 			wantLowered: fraudv1alpha1.DecisionReview,
-			wantMessage: "Approved without review: unikraft.com is a trusted domain (partner).",
+			wantMessage: "Approved without review: acme.com is a trusted domain (partner).",
 		},
 		{
 			name:        "trusted domain needs no approved users",
 			cfg:         &fraudv1alpha1.KnownDomainsConfig{MinApprovedUsers: 5},
-			user:        newAt("Abdallah@Unikraft.com"),
-			trusted:     []string{"unikraft.com"},
+			user:        newAt("Jordan@Acme.com"),
+			trusted:     []string{"acme.com"},
 			decision:    fraudv1alpha1.DecisionReview,
 			wantTrusted: true,
 			wantLowered: fraudv1alpha1.DecisionReview,
-			wantMessage: "Approved without review: unikraft.com is a trusted domain (partner).",
+			wantMessage: "Approved without review: acme.com is a trusted domain (partner).",
 		},
 		{
 			name:        "trusted domain holds deactivate for review",
-			user:        newAt("abdallah@unikraft.com"),
-			trusted:     []string{"unikraft.com"},
+			user:        newAt("jordan@acme.com"),
+			trusted:     []string{"acme.com"},
 			decision:    fraudv1alpha1.DecisionDeactivate,
 			wantTrusted: true,
 			wantLowered: fraudv1alpha1.DecisionDeactivate,
-			wantMessage: "Held for review instead of deactivated: unikraft.com is a trusted domain (partner).",
+			wantMessage: "Held for review instead of deactivated: acme.com is a trusted domain (partner).",
 		},
 		{
 			name:        "trusted domain with an unverified email doesn't lower deactivate",
-			user:        domainUser{name: newUser, email: "abdallah@unikraft.com"},
-			trusted:     []string{"unikraft.com"},
+			user:        domainUser{name: newUser, email: "jordan@acme.com"},
+			trusted:     []string{"acme.com"},
 			decision:    fraudv1alpha1.DecisionDeactivate,
 			wantTrusted: true,
-			wantMessage: "unikraft.com is a trusted domain (partner), but this user's email address isn't verified.",
+			wantMessage: "acme.com is a trusted domain (partner), but this user's email address isn't verified.",
 		},
 		{
 			name:        "trusted domain leaves accepted alone",
-			user:        newAt("abdallah@unikraft.com"),
-			trusted:     []string{"unikraft.com"},
+			user:        newAt("jordan@acme.com"),
+			trusted:     []string{"acme.com"},
 			decision:    fraudv1alpha1.DecisionAccepted,
 			wantTrusted: true,
-			wantMessage: "unikraft.com is a trusted domain (partner).",
+			wantMessage: "acme.com is a trusted domain (partner).",
 		},
 		{
 			name:        "trusted domain still needs a verified email",
-			user:        domainUser{name: newUser, email: "abdallah@unikraft.com"},
-			trusted:     []string{"unikraft.com"},
+			user:        domainUser{name: newUser, email: "jordan@acme.com"},
+			trusted:     []string{"acme.com"},
 			decision:    fraudv1alpha1.DecisionReview,
 			wantTrusted: true,
-			wantMessage: "unikraft.com is a trusted domain (partner), but this user's email address isn't verified.",
+			wantMessage: "acme.com is a trusted domain (partner), but this user's email address isn't verified.",
 		},
 		{
 			name:        "trusting a free email provider does nothing",
@@ -308,81 +308,81 @@ func TestCheckKnownDomain(t *testing.T) {
 		},
 		{
 			name:     "trust is exact, not for subdomains",
-			user:     newAt("someone@eng.unikraft.com"),
-			trusted:  []string{"unikraft.com"},
+			user:     newAt("someone@eng.acme.com"),
+			trusted:  []string{"acme.com"},
 			decision: fraudv1alpha1.DecisionReview,
 			wantNil:  true,
 		},
 		{
 			name:        "trusted domain survives a failed user list",
 			cfg:         &fraudv1alpha1.KnownDomainsConfig{},
-			user:        newAt("abdallah@unikraft.com"),
-			trusted:     []string{"unikraft.com"},
+			user:        newAt("jordan@acme.com"),
+			trusted:     []string{"acme.com"},
 			decision:    fraudv1alpha1.DecisionReview,
 			listFails:   true,
 			wantTrusted: true,
 			wantLowered: fraudv1alpha1.DecisionReview,
-			wantMessage: "Approved without review: unikraft.com is a trusted domain (partner).",
+			wantMessage: "Approved without review: acme.com is a trusted domain (partner).",
 		},
 		{
 			name:         "verified domain skips review without a policy check",
-			user:         newAt("Abdallah@Unikraft.com"),
-			orgs:         []client.Object{joiningOrg("unikraft-x7k2", true, "Unikraft.com", "unikraft.io")},
+			user:         newAt("Jordan@Acme.com"),
+			orgs:         []client.Object{joiningOrg("acme-x7k2", true, "Acme.com", "acme.io")},
 			decision:     fraudv1alpha1.DecisionReview,
-			wantVerified: "unikraft-x7k2",
+			wantVerified: "acme-x7k2",
 			wantLowered:  fraudv1alpha1.DecisionReview,
-			wantMessage:  "Approved without review: unikraft.com is verified by organization Unikraft (unikraft-x7k2).",
+			wantMessage:  "Approved without review: acme.com is verified by organization Acme (acme-x7k2).",
 		},
 		{
 			name:         "verified domain holds deactivate for review",
 			cfg:          &fraudv1alpha1.KnownDomainsConfig{MinApprovedUsers: 3},
-			user:         newAt("abdallah@unikraft.com"),
-			orgs:         []client.Object{joiningOrg("unikraft-x7k2", true, "unikraft.com")},
+			user:         newAt("jordan@acme.com"),
+			orgs:         []client.Object{joiningOrg("acme-x7k2", true, "acme.com")},
 			decision:     fraudv1alpha1.DecisionDeactivate,
-			wantVerified: "unikraft-x7k2",
+			wantVerified: "acme-x7k2",
 			wantLowered:  fraudv1alpha1.DecisionDeactivate,
-			wantMessage:  "Held for review instead of deactivated: unikraft.com is verified by organization Unikraft (unikraft-x7k2).",
+			wantMessage:  "Held for review instead of deactivated: acme.com is verified by organization Acme (acme-x7k2).",
 		},
 		{
 			name:         "verified domain still needs the user's email verified",
-			user:         domainUser{name: newUser, email: "abdallah@unikraft.com"},
-			orgs:         []client.Object{joiningOrg("unikraft-x7k2", true, "unikraft.com")},
+			user:         domainUser{name: newUser, email: "jordan@acme.com"},
+			orgs:         []client.Object{joiningOrg("acme-x7k2", true, "acme.com")},
 			decision:     fraudv1alpha1.DecisionReview,
-			wantVerified: "unikraft-x7k2",
-			wantMessage:  "unikraft.com is verified by organization Unikraft (unikraft-x7k2), but this user's email address isn't verified.",
+			wantVerified: "acme-x7k2",
+			wantMessage:  "acme.com is verified by organization Acme (acme-x7k2), but this user's email address isn't verified.",
 		},
 		{
 			name:         "the first verifying organization by name is reported",
-			user:         newAt("abdallah@unikraft.com"),
-			orgs:         []client.Object{joiningOrg("unikraft-zz", true, "unikraft.com"), joiningOrg("unikraft-aa", true, "unikraft.com")},
+			user:         newAt("jordan@acme.com"),
+			orgs:         []client.Object{joiningOrg("acme-zz", true, "acme.com"), joiningOrg("acme-aa", true, "acme.com")},
 			decision:     fraudv1alpha1.DecisionReview,
-			wantVerified: "unikraft-aa",
+			wantVerified: "acme-aa",
 			wantLowered:  fraudv1alpha1.DecisionReview,
-			wantMessage:  "Approved without review: unikraft.com is verified by organization Unikraft (unikraft-aa).",
+			wantMessage:  "Approved without review: acme.com is verified by organization Acme (acme-aa).",
 		},
 		{
 			name:         "trusted and verified reports the trust",
-			user:         newAt("abdallah@unikraft.com"),
-			trusted:      []string{"unikraft.com"},
-			orgs:         []client.Object{joiningOrg("unikraft-x7k2", true, "unikraft.com")},
+			user:         newAt("jordan@acme.com"),
+			trusted:      []string{"acme.com"},
+			orgs:         []client.Object{joiningOrg("acme-x7k2", true, "acme.com")},
 			decision:     fraudv1alpha1.DecisionReview,
 			wantTrusted:  true,
-			wantVerified: "unikraft-x7k2",
+			wantVerified: "acme-x7k2",
 			wantLowered:  fraudv1alpha1.DecisionReview,
-			wantMessage:  "Approved without review: unikraft.com is a trusted domain (partner).",
+			wantMessage:  "Approved without review: acme.com is a trusted domain (partner).",
 		},
 		{
 			name:     "an unverified joining domain doesn't count",
-			user:     newAt("abdallah@unikraft.com"),
-			orgs:     []client.Object{joiningOrg("unikraft-x7k2", false, "unikraft.com")},
+			user:     newAt("jordan@acme.com"),
+			orgs:     []client.Object{joiningOrg("acme-x7k2", false, "acme.com")},
 			decision: fraudv1alpha1.DecisionReview,
 			wantNil:  true,
 		},
 		{
 			name: "a verification from an older spec doesn't count",
-			user: newAt("abdallah@unikraft.com"),
+			user: newAt("jordan@acme.com"),
 			orgs: []client.Object{func() client.Object {
-				org := joiningOrg("unikraft-x7k2", true, "unikraft.com")
+				org := joiningOrg("acme-x7k2", true, "acme.com")
 				org.Generation = 3
 				return org
 			}()},
@@ -391,9 +391,9 @@ func TestCheckKnownDomain(t *testing.T) {
 		},
 		{
 			name: "an organization being deleted doesn't count",
-			user: newAt("abdallah@unikraft.com"),
+			user: newAt("jordan@acme.com"),
 			orgs: []client.Object{func() client.Object {
-				org := joiningOrg("unikraft-x7k2", true, "unikraft.com")
+				org := joiningOrg("acme-x7k2", true, "acme.com")
 				now := metav1.Now()
 				org.DeletionTimestamp = &now
 				org.Finalizers = []string{"test"}
@@ -404,19 +404,19 @@ func TestCheckKnownDomain(t *testing.T) {
 		},
 		{
 			name:     "verification is exact, not for subdomains",
-			user:     newAt("abdallah@eng.unikraft.com"),
-			orgs:     []client.Object{joiningOrg("unikraft-x7k2", true, "unikraft.com")},
+			user:     newAt("jordan@eng.acme.com"),
+			orgs:     []client.Object{joiningOrg("acme-x7k2", true, "acme.com")},
 			decision: fraudv1alpha1.DecisionReview,
 			wantNil:  true,
 		},
 		{
 			name:        "listing users fails",
 			cfg:         &fraudv1alpha1.KnownDomainsConfig{},
-			user:        newAt("abdallah@unikraft.com"),
-			others:      []domainUser{approvedAt("u1", "alex@unikraft.com")},
+			user:        newAt("jordan@acme.com"),
+			others:      []domainUser{approvedAt("u1", "alex@acme.com")},
 			decision:    fraudv1alpha1.DecisionReview,
 			listFails:   true,
-			wantMessage: "Couldn't look up other users with unikraft.com: cache unavailable",
+			wantMessage: "Couldn't look up other users with acme.com: cache unavailable",
 		},
 	}
 
@@ -501,20 +501,20 @@ func TestReconcile_KnownDomainLowersDecision(t *testing.T) {
 			// The domain is known through an approved colleague, or trusted
 			// by a TrustedDomain or verified by an organization on a policy
 			// without a knownDomains check.
-			colleague := approvedAt("u1", "alex@unikraft.com")
+			colleague := approvedAt("u1", "alex@acme.com")
 			colleague.deleting = tt.voucherDeleting
 			var voucher client.Object = colleague.object()
 			check := &fraudv1alpha1.KnownDomainsConfig{MinApprovedUsers: 1}
 			switch {
 			case tt.trustedOnly:
-				voucher = trusted("unikraft.com")
+				voucher = trusted("acme.com")
 				check = nil
 			case tt.verifiedOnly:
-				voucher = joiningOrg("unikraft-x7k2", true, "unikraft.com")
+				voucher = joiningOrg("acme-x7k2", true, "acme.com")
 				check = nil
 			}
 			c := newKnownDomainClient(t, nil, voucher,
-				domainUser{name: newUser, email: "abdallah@unikraft.com", verified: true}.object(),
+				domainUser{name: newUser, email: "jordan@acme.com", verified: true}.object(),
 				&fraudv1alpha1.FraudProvider{
 					ObjectMeta: metav1.ObjectMeta{Name: maxmindRef},
 					Spec:       fraudv1alpha1.FraudProviderSpec{Type: "maxmind"},
