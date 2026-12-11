@@ -27,11 +27,13 @@ import (
 	iamv1alpha1 "go.miloapis.com/milo/pkg/apis/iam/v1alpha1"
 	identityv1alpha1 "go.miloapis.com/milo/pkg/apis/identity/v1alpha1"
 	notificationv1alpha1 "go.miloapis.com/milo/pkg/apis/notification/v1alpha1"
+	resourcemanagerv1alpha1 "go.miloapis.com/milo/pkg/apis/resourcemanager/v1alpha1"
 
 	fraudv1alpha1 "go.miloapis.com/fraud/api/v1alpha1"
 	"go.miloapis.com/fraud/internal/controller"
 	"go.miloapis.com/fraud/internal/datasource"
 	"go.miloapis.com/fraud/internal/provider"
+	webhookv1alpha1 "go.miloapis.com/fraud/internal/webhook/v1alpha1"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -44,6 +46,7 @@ func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(fraudv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(iamv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(resourcemanagerv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(identityv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(notificationv1alpha1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
@@ -58,6 +61,7 @@ func main() {
 	var probeAddr string
 	var secureMetrics bool
 	var enableHTTP2 bool
+	var enableWebhooks bool
 	var platformKubeconfig string
 	var notificationSupportEmail, reviewEmailTemplate, rejectionEmailTemplate, emailNamespace, staffPortalURL string
 	var notificationMaxAge time.Duration
@@ -92,6 +96,9 @@ func main() {
 			"Enabling this will ensure there is only one active controller manager.")
 	flag.BoolVar(&secureMetrics, "metrics-secure", true,
 		"If set, the metrics endpoint is served securely via HTTPS. Use --metrics-secure=false to use HTTP instead.")
+	flag.BoolVar(&enableWebhooks, "enable-webhooks", false,
+		"Serve the admission webhooks, which record who created and edited each TrustedDomain. "+
+			"Needs a serving certificate in --webhook-cert-path.")
 	flag.StringVar(&webhookCertPath, "webhook-cert-path", "", "The directory that contains the webhook certificate.")
 	flag.StringVar(&webhookCertName, "webhook-cert-name", "tls.crt", "The name of the webhook certificate file.")
 	flag.StringVar(&webhookCertKey, "webhook-cert-key", "tls.key", "The name of the webhook key file.")
@@ -296,6 +303,12 @@ func main() {
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "DecisionNotification")
 		os.Exit(1)
+	}
+	if enableWebhooks {
+		if err := (&webhookv1alpha1.Editors{Reader: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+			setupLog.Error(err, "unable to create webhooks", "webhook", "Editors")
+			os.Exit(1)
+		}
 	}
 	// +kubebuilder:scaffold:builder
 

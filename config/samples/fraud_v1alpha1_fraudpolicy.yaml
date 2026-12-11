@@ -23,3 +23,5 @@ spec:
       event: UserCreated
   historyRetention:
     maxEntries: 50
+  knownDomains:
+    minApprovedUsers: 1
