@@ -207,6 +207,46 @@ spec:
                   - trigger
                   type: object
                 type: array
+              knownDomain:
+                description: |-
+                  knownDomain records whether the user's email domain is trusted or
+                  already in use on the platform. It is set when the domain has a
+                  TrustedDomain or the policy sets knownDomains.
+                properties:
+                  approvedUsers:
+                    description: |-
+                      approvedUsers is how many other active users with the domain have a
+                      verified email address and approved platform access. It is only counted
+                      when the policy sets knownDomains.
+                    type: integer
+                  domain:
+                    description: domain is the user's email domain.
+                    type: string
+                  loweredFrom:
+                    description: |-
+                      loweredFrom is the decision before the domain lowered it. A trusted,
+                      verified or known domain turns REVIEW into ACCEPTED, and a trusted or
+                      verified domain also turns DEACTIVATE into REVIEW. It is unset when the decision didn't
+                      change.
+                    type: string
+                  message:
+                    description: message says why the domain did or didn't count as
+                      known.
+                    type: string
+                  trusted:
+                    description: |-
+                      trusted is true when staff marked the domain trusted with a
+                      TrustedDomain.
+                    type: boolean
+                  verifiedBy:
+                    description: |-
+                      verifiedBy is the organization that has proved it owns the domain, by
+                      verifying it with a DNS record or HTTP token so people with an email
+                      address there can join the organization.
+                    type: string
+                required:
+                - domain
+                type: object
               lastEvaluationTime:
                 description: lastEvaluationTime is the timestamp of the most recent
                   evaluation run.

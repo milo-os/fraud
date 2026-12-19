@@ -133,6 +133,39 @@ type FraudPolicySpec struct {
 	// retained per FraudEvaluation resource.
 	// +optional
 	HistoryRetention *HistoryRetention `json:"historyRetention,omitempty"`
+
+	// knownDomains approves, instead of holding for review, a user whose
+	// email domain other approved users already use, such as a colleague of
+	// an existing customer. Unset turns the check off. Domains staff mark
+	// with a TrustedDomain are trusted either way.
+	// +optional
+	KnownDomains *KnownDomainsConfig `json:"knownDomains,omitempty"`
+}
+
+// KnownDomainsConfig sets when a user's email domain counts as known.
+//
+// The domain is known when at least minApprovedUsers other users with that
+// domain are active, have a verified email address, and have approved
+// platform access. A known domain turns a REVIEW decision into ACCEPTED; a
+// DEACTIVATE decision still stands. It never applies to a user whose own email
+// address isn't verified, to free email providers such as gmail.com, or to
+// excludedDomains.
+type KnownDomainsConfig struct {
+	// minApprovedUsers is how many other approved users must share the
+	// user's email domain.
+	// +optional
+	// +kubebuilder:default=1
+	// +kubebuilder:validation:Minimum=1
+	MinApprovedUsers int `json:"minApprovedUsers,omitempty"`
+
+	// excludedDomains are email domains that never count as known or
+	// trusted, on top of the built-in list of free email providers. Use it
+	// for shared domains the list misses, such as a university's.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=100
+	// +kubebuilder:validation:items:MaxLength=253
+	ExcludedDomains []string `json:"excludedDomains,omitempty"`
 }
 
 // FraudPolicyStatus defines the observed state of FraudPolicy.

@@ -3,4 +3,5 @@ resources:
 - fraud_v1alpha1_fraudprovider.yaml
 - fraud_v1alpha1_fraudpolicy.yaml
 - fraud_v1alpha1_fraudevaluation.yaml
+- fraud_v1alpha1_trusteddomain.yaml
 # +kubebuilder:scaffold:manifestskustomizesamples

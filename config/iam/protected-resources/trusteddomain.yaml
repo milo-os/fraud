@@ -1,0 +1,18 @@
+apiVersion: iam.miloapis.com/v1alpha1
+kind: ProtectedResource
+metadata:
+  name: fraud.miloapis.com-trusteddomain
+spec:
+  serviceRef:
+    name: "fraud.miloapis.com"
+  kind: TrustedDomain
+  plural: trusteddomains
+  singular: trusteddomain
+  permissions:
+    - list
+    - get
+    - create
+    - update
+    - delete
+    - patch
+    - watch

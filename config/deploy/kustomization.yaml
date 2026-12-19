@@ -7,6 +7,7 @@ namePrefix: fraud-
 resources:
   - ../manager
   - metrics_service.yaml
+  - webhook_service.yaml
 
 components:
   - ../prometheus
