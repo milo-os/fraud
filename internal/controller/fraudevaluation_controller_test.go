@@ -86,13 +86,13 @@ var _ = Describe("FraudEvaluation Controller", func() {
 			}
 		})
 
-		createResources := func(score float64, failurePolicy string, mode string) {
+		createResources := func(score float64, mode string) {
 			// Create FraudProvider CR.
 			fp := &fraudv1alpha1.FraudProvider{
 				ObjectMeta: metav1.ObjectMeta{Name: provName},
 				Spec: fraudv1alpha1.FraudProviderSpec{
 					Type:          "maxmind",
-					FailurePolicy: failurePolicy,
+					FailurePolicy: "FailOpen",
 				},
 			}
 			Expect(k8sClient.Create(ctx, fp)).To(Succeed())
@@ -134,7 +134,7 @@ var _ = Describe("FraudEvaluation Controller", func() {
 		}
 
 		It("should complete with ACCEPTED decision for low score", func() {
-			createResources(15, "FailOpen", "OBSERVE")
+			createResources(15, "OBSERVE")
 
 			eval := &fraudv1alpha1.FraudEvaluation{
 				ObjectMeta: metav1.ObjectMeta{Name: "eval-low"},
@@ -163,7 +163,7 @@ var _ = Describe("FraudEvaluation Controller", func() {
 		})
 
 		It("should record the signals a provider reports", func() {
-			createResources(15, "FailOpen", "OBSERVE")
+			createResources(15, "OBSERVE")
 			registry.Register(provName, &mockProvider{
 				name: "maxmind",
 				result: provider.Result{
@@ -195,7 +195,7 @@ var _ = Describe("FraudEvaluation Controller", func() {
 		})
 
 		It("should trigger REVIEW for score above 70", func() {
-			createResources(75, "FailOpen", "OBSERVE")
+			createResources(75, "OBSERVE")
 
 			eval := &fraudv1alpha1.FraudEvaluation{
 				ObjectMeta: metav1.ObjectMeta{Name: "eval-review"},
@@ -219,7 +219,7 @@ var _ = Describe("FraudEvaluation Controller", func() {
 		})
 
 		It("should trigger DEACTIVATE for score above 90 and create UserDeactivation", func() {
-			createResources(95, "FailOpen", "AUTO")
+			createResources(95, "AUTO")
 
 			eval := &fraudv1alpha1.FraudEvaluation{
 				ObjectMeta: metav1.ObjectMeta{Name: "eval-deactivate"},
@@ -254,7 +254,7 @@ var _ = Describe("FraudEvaluation Controller", func() {
 		})
 
 		It("should use OBSERVED enforcement in OBSERVE mode even for high scores", func() {
-			createResources(95, "FailOpen", "OBSERVE")
+			createResources(95, "OBSERVE")
 
 			eval := &fraudv1alpha1.FraudEvaluation{
 				ObjectMeta: metav1.ObjectMeta{Name: "eval-observe"},
@@ -554,7 +554,7 @@ var _ = Describe("FraudEvaluation Controller", func() {
 		})
 
 		It("should not re-process completed evaluations", func() {
-			createResources(50, "FailOpen", "OBSERVE")
+			createResources(50, "OBSERVE")
 
 			eval := &fraudv1alpha1.FraudEvaluation{
 				ObjectMeta: metav1.ObjectMeta{Name: "eval-completed"},
@@ -586,7 +586,7 @@ var _ = Describe("FraudEvaluation Controller", func() {
 		})
 
 		It("AUTO mode REVIEW decision should defer enforcement, creating a PlatformAccess with Pending state", func() {
-			createResources(75, "FailOpen", "AUTO")
+			createResources(75, "AUTO")
 
 			eval := &fraudv1alpha1.FraudEvaluation{
 				ObjectMeta: metav1.ObjectMeta{Name: "eval-review-auto"},
@@ -618,7 +618,7 @@ var _ = Describe("FraudEvaluation Controller", func() {
 		})
 
 		It("AUTO mode ACCEPTED decision should create PlatformAccessApproval", func() {
-			createResources(15, "FailOpen", "AUTO")
+			createResources(15, "AUTO")
 
 			eval := &fraudv1alpha1.FraudEvaluation{
 				ObjectMeta: metav1.ObjectMeta{Name: "eval-accepted-auto"},
@@ -644,7 +644,7 @@ var _ = Describe("FraudEvaluation Controller", func() {
 		})
 
 		It("OBSERVE mode should approve the user and not create any deactivation resources", func() {
-			createResources(95, "FailOpen", "OBSERVE")
+			createResources(95, "OBSERVE")
 
 			eval := &fraudv1alpha1.FraudEvaluation{
 				ObjectMeta: metav1.ObjectMeta{Name: "eval-observe-noiam"},
@@ -675,7 +675,7 @@ var _ = Describe("FraudEvaluation Controller", func() {
 		})
 
 		It("enforcement should be idempotent on repeated reconciles", func() {
-			createResources(95, "FailOpen", "AUTO")
+			createResources(95, "AUTO")
 
 			eval := &fraudv1alpha1.FraudEvaluation{
 				ObjectMeta: metav1.ObjectMeta{Name: "eval-idempotent"},
@@ -702,7 +702,7 @@ var _ = Describe("FraudEvaluation Controller", func() {
 		})
 
 		It("should not create a duplicate PlatformAccessApproval on re-reconcile", func() {
-			createResources(15, "FailOpen", "AUTO")
+			createResources(15, "AUTO")
 
 			eval := &fraudv1alpha1.FraudEvaluation{
 				ObjectMeta: metav1.ObjectMeta{Name: "eval-paa-idem"},
@@ -728,7 +728,7 @@ var _ = Describe("FraudEvaluation Controller", func() {
 		})
 
 		It("should update PlatformAccess if user already has an approval from a prior evaluation", func() {
-			createResources(15, "FailOpen", "AUTO")
+			createResources(15, "AUTO")
 
 			prior := &iamv1alpha1.PlatformAccess{
 				ObjectMeta: metav1.ObjectMeta{Name: "user-preapproved"},
@@ -775,7 +775,7 @@ var _ = Describe("FraudEvaluation Controller", func() {
 		})
 
 		It("should update PlatformAccess to Approved even if user already has a PlatformAccess rejection", func() {
-			createResources(15, "FailOpen", "AUTO")
+			createResources(15, "AUTO")
 
 			prior := &iamv1alpha1.PlatformAccess{
 				ObjectMeta: metav1.ObjectMeta{Name: "user-prerejected"},
@@ -832,7 +832,7 @@ var _ = Describe("FraudEvaluation Controller", func() {
 		// no PAA is created and no terminal condition is set, so the next reconcile
 		// can recover. Without the fix, the eval is permanently locked.
 		It("should not permanently lock an eval when applyEnforcement is called with an empty decision (cache-lag race regression)", func() {
-			createResources(15, "FailOpen", "AUTO")
+			createResources(15, "AUTO")
 
 			eval := &fraudv1alpha1.FraudEvaluation{
 				ObjectMeta: metav1.ObjectMeta{Name: "eval-empty-decision"},
