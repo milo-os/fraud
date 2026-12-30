@@ -1,0 +1,144 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.19.0
+    discovery.miloapis.com/parent-contexts: Platform
+  name: trusteddomains.fraud.miloapis.com
+spec:
+  group: fraud.miloapis.com
+  names:
+    kind: TrustedDomain
+    listKind: TrustedDomainList
+    plural: trusteddomains
+    singular: trusteddomain
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.reason
+      name: Reason
+      type: string
+    - jsonPath: .spec.createdBy.username
+      name: Created By
+      type: string
+    - jsonPath: .spec.lastEditedBy.username
+      name: Last Edited By
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          TrustedDomain is the Schema for the trusteddomains API.
+
+          It marks an email domain, named by metadata.name (for example
+          "example.com"), whose users staff trust. A user with a verified email
+          address at a trusted domain has the decision lowered one level: REVIEW
+          becomes ACCEPTED, and DEACTIVATE becomes REVIEW, so staff look before a
+          trusted user is deactivated. Matching is exact, so example.com doesn't
+          cover eng.example.com. Free email providers, such as gmail.com, and a
+          policy's knownDomains.excludedDomains are never trusted.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of TrustedDomain.
+            properties:
+              createdBy:
+                description: createdBy is who created the object.
+                properties:
+                  time:
+                    description: time is when the change was made.
+                    format: date-time
+                    type: string
+                  userRef:
+                    description: |-
+                      userRef names the Milo User that made the change. It is unset when the
+                      change came from something other than a person, such as a service
+                      account.
+                    properties:
+                      name:
+                        description: name is the name of the User resource.
+                        type: string
+                    required:
+                    - name
+                    type: object
+                  username:
+                    description: |-
+                      username is the authenticated username that made the change, such as
+                      a staff member's email address, or a service account's name.
+                    maxLength: 512
+                    type: string
+                required:
+                - time
+                - username
+                type: object
+              lastEditedBy:
+                description: |-
+                  lastEditedBy is who last changed the reason. It is unset until the
+                  first edit.
+                properties:
+                  time:
+                    description: time is when the change was made.
+                    format: date-time
+                    type: string
+                  userRef:
+                    description: |-
+                      userRef names the Milo User that made the change. It is unset when the
+                      change came from something other than a person, such as a service
+                      account.
+                    properties:
+                      name:
+                        description: name is the name of the User resource.
+                        type: string
+                    required:
+                    - name
+                    type: object
+                  username:
+                    description: |-
+                      username is the authenticated username that made the change, such as
+                      a staff member's email address, or a service account's name.
+                    maxLength: 512
+                    type: string
+                required:
+                - time
+                - username
+                type: object
+              reason:
+                description: |-
+                  reason says why staff trust the domain, such as the customer or
+                  partner it belongs to.
+                maxLength: 1024
+                minLength: 1
+                type: string
+            required:
+            - reason
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: metadata.name must be an email domain, such as example.com
+          rule: self.metadata.name.contains('.')
+    served: true
+    storage: true
+    subresources: {}

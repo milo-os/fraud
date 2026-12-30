@@ -5,6 +5,7 @@ resources:
 - bases/fraud.miloapis.com_fraudproviders.yaml
 - bases/fraud.miloapis.com_fraudpolicies.yaml
 - bases/fraud.miloapis.com_fraudevaluations.yaml
+- bases/fraud.miloapis.com_trusteddomains.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

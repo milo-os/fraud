@@ -62,6 +62,14 @@ rules:
   - update
   - watch
 - apiGroups:
+  - fraud.miloapis.com
+  resources:
+  - trusteddomains
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
   - iam.miloapis.com
   resources:
   - platformaccesses
@@ -93,3 +101,11 @@ rules:
   verbs:
   - create
   - get
+- apiGroups:
+  - resourcemanager.miloapis.com
+  resources:
+  - organizations
+  verbs:
+  - get
+  - list
+  - watch

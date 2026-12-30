@@ -106,6 +106,41 @@ type StageResult struct {
 	ProviderResults []ProviderResult `json:"providerResults,omitempty"`
 }
 
+// KnownDomainResult records whether the user's email domain was already in
+// use on the platform.
+type KnownDomainResult struct {
+	// domain is the user's email domain.
+	Domain string `json:"domain"`
+
+	// trusted is true when staff marked the domain trusted with a
+	// TrustedDomain.
+	// +optional
+	Trusted bool `json:"trusted,omitempty"`
+
+	// verifiedBy is the organization that has proved it owns the domain, by
+	// verifying it with a DNS record or HTTP token so people with an email
+	// address there can join the organization.
+	// +optional
+	VerifiedBy string `json:"verifiedBy,omitempty"`
+
+	// approvedUsers is how many other active users with the domain have a
+	// verified email address and approved platform access. It is only counted
+	// when the policy sets knownDomains.
+	// +optional
+	ApprovedUsers int `json:"approvedUsers,omitempty"`
+
+	// loweredFrom is the decision before the domain lowered it. A trusted,
+	// verified or known domain turns REVIEW into ACCEPTED, and a trusted or
+	// verified domain also turns DEACTIVATE into REVIEW. It is unset when the decision didn't
+	// change.
+	// +optional
+	LoweredFrom string `json:"loweredFrom,omitempty"`
+
+	// message says why the domain did or didn't count as known.
+	// +optional
+	Message string `json:"message,omitempty"`
+}
+
 // HistoryEntry records the outcome of a previous evaluation run for audit purposes.
 type HistoryEntry struct {
 	// timestamp is when this evaluation completed.
@@ -156,6 +191,12 @@ type FraudEvaluationStatus struct {
 	// stageResults contains the per-stage results from the most recent evaluation run.
 	// +optional
 	StageResults []StageResult `json:"stageResults,omitempty"`
+
+	// knownDomain records whether the user's email domain is trusted or
+	// already in use on the platform. It is set when the domain has a
+	// TrustedDomain or the policy sets knownDomains.
+	// +optional
+	KnownDomain *KnownDomainResult `json:"knownDomain,omitempty"`
 
 	// history contains previous evaluation results for audit purposes. The number
 	// of entries retained is controlled by the FraudPolicy's historyRetention setting.

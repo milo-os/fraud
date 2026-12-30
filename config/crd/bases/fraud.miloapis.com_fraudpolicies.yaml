@@ -71,6 +71,32 @@ spec:
                     minimum: 1
                     type: integer
                 type: object
+              knownDomains:
+                description: |-
+                  knownDomains approves, instead of holding for review, a user whose
+                  email domain other approved users already use, such as a colleague of
+                  an existing customer. Unset turns the check off. Domains staff mark
+                  with a TrustedDomain are trusted either way.
+                properties:
+                  excludedDomains:
+                    description: |-
+                      excludedDomains are email domains that never count as known or
+                      trusted, on top of the built-in list of free email providers. Use it
+                      for shared domains the list misses, such as a university's.
+                    items:
+                      maxLength: 253
+                      type: string
+                    maxItems: 100
+                    type: array
+                    x-kubernetes-list-type: set
+                  minApprovedUsers:
+                    default: 1
+                    description: |-
+                      minApprovedUsers is how many other approved users must share the
+                      user's email domain.
+                    minimum: 1
+                    type: integer
+                type: object
               stages:
                 description: |-
                   stages defines the ordered evaluation pipeline. Each stage is executed in

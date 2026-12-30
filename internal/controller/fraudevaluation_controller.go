@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -21,9 +22,11 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	iamv1alpha1 "go.miloapis.com/milo/pkg/apis/iam/v1alpha1"
+	resourcemanagerv1alpha1 "go.miloapis.com/milo/pkg/apis/resourcemanager/v1alpha1"
 
 	fraudv1alpha1 "go.miloapis.com/fraud/api/v1alpha1"
 	"go.miloapis.com/fraud/internal/datasource"
+	"go.miloapis.com/fraud/internal/knowndomain"
 	fraudmetrics "go.miloapis.com/fraud/internal/metrics"
 	"go.miloapis.com/fraud/internal/provider"
 )
@@ -85,9 +88,11 @@ type FraudEvaluationReconciler struct {
 // +kubebuilder:rbac:groups=fraud.miloapis.com,resources=fraudevaluations/finalizers,verbs=update
 // +kubebuilder:rbac:groups=fraud.miloapis.com,resources=fraudpolicies,verbs=get;list;watch
 // +kubebuilder:rbac:groups=fraud.miloapis.com,resources=fraudproviders,verbs=get;list;watch
+// +kubebuilder:rbac:groups=fraud.miloapis.com,resources=trusteddomains,verbs=get;list;watch
+// +kubebuilder:rbac:groups=resourcemanager.miloapis.com,resources=organizations,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
-// +kubebuilder:rbac:groups=iam.miloapis.com,resources=users,verbs=get
+// +kubebuilder:rbac:groups=iam.miloapis.com,resources=users,verbs=get;list;watch
 // +kubebuilder:rbac:groups=iam.miloapis.com,resources=platformaccesses,verbs=get;list;watch;create;update;patch
 // +kubebuilder:rbac:groups=identity.miloapis.com,resources=sessions,verbs=list
 
@@ -162,6 +167,19 @@ func (r *FraudEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	// 7. Determine decision: highest severity action from all matched thresholds.
 	decision := r.highestAction(allMatchedActions)
 
+	// 7a. A user from a trusted domain, or a company domain other approved
+	// users already use, has the decision lowered: REVIEW becomes ACCEPTED,
+	// and for a trusted domain DEACTIVATE becomes REVIEW, so staff look
+	// before anyone is blocked.
+	knownDomain := r.checkKnownDomain(ctx, policy.Spec.KnownDomains, eval.Spec.UserRef.Name, decision)
+	if knownDomain != nil && knownDomain.LoweredFrom != "" {
+		decision = lowerDecision(decision)
+
+		if r.Recorder != nil {
+			r.Recorder.Eventf(&eval, nil, corev1.EventTypeNormal, "DecisionLowered", "CheckKnownDomain", "%s", knownDomain.Message)
+		}
+	}
+
 	// 8. Determine enforcement action based on policy mode.
 	enforcementAction := r.determineEnforcement(policy.Spec.Enforcement.Mode, decision)
 
@@ -191,6 +209,7 @@ func (r *FraudEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	eval.Status.EnforcementAction = enforcementAction
 	eval.Status.LastEvaluationTime = &now
 	eval.Status.StageResults = stageResults
+	eval.Status.KnownDomain = knownDomain
 
 	meta.SetStatusCondition(&eval.Status.Conditions, metav1.Condition{
 		Type:               "Available",
@@ -430,6 +449,179 @@ func (r *FraudEvaluationReconciler) resolveInput(
 	return input, nil
 }
 
+// checkKnownDomain decides whether the user's email domain is trusted, by a
+// TrustedDomain staff created, or known, by the policy's knownDomains check.
+// It returns nil when the domain is neither trusted nor checked, or the user
+// has no email domain. LoweredFrom is set to decision when the domain lowers
+// it: a trusted, verified or known domain lowers REVIEW, and a trusted or
+// verified domain also lowers DEACTIVATE. See lowerDecision.
+func (r *FraudEvaluationReconciler) checkKnownDomain(
+	ctx context.Context,
+	cfg *fraudv1alpha1.KnownDomainsConfig,
+	userName string,
+	decision string,
+) *fraudv1alpha1.KnownDomainResult {
+	log := logf.FromContext(ctx)
+
+	var user iamv1alpha1.User
+	if err := r.Get(ctx, types.NamespacedName{Name: userName}, &user); err != nil {
+		log.Info("skipping known-domain check: failed to get user", "user", userName, "error", err)
+		return nil
+	}
+
+	domain := knowndomain.Domain(user.Spec.Email)
+	if domain == "" {
+		return nil
+	}
+
+	// A failed lookup counts as untrusted: the user is held for review,
+	// which is the safe side.
+	var trustedDomain fraudv1alpha1.TrustedDomain
+	trusted := false
+	if err := r.Get(ctx, types.NamespacedName{Name: domain}, &trustedDomain); err == nil {
+		trusted = trustedDomain.DeletionTimestamp == nil
+	} else if !apierrors.IsNotFound(err) {
+		log.Error(err, "failed to look up TrustedDomain", "domain", domain)
+	}
+
+	verifiedBy := r.verifyingOrganization(ctx, domain)
+	vouched := trusted || verifiedBy != nil
+
+	if cfg == nil && !vouched {
+		return nil
+	}
+
+	result := &fraudv1alpha1.KnownDomainResult{Domain: domain}
+
+	var excluded []string
+	if cfg != nil {
+		excluded = cfg.ExcludedDomains
+	}
+	if knowndomain.IsFreeEmail(domain) || slices.ContainsFunc(excluded, func(d string) bool {
+		return knowndomain.Domain("@"+d) == domain
+	}) {
+		result.Message = fmt.Sprintf("%s is a shared email domain, so it is never trusted or known.", domain)
+		return result
+	}
+
+	result.Trusted = trusted
+	if verifiedBy != nil {
+		result.VerifiedBy = verifiedBy.Name
+	}
+
+	minApproved := 0
+	if cfg != nil {
+		minApproved = max(cfg.MinApprovedUsers, 1)
+
+		var users iamv1alpha1.UserList
+		if err := r.List(ctx, &users, client.MatchingFields{knowndomain.UserEmailDomainField: domain}); err != nil {
+			log.Error(err, "known-domain check failed to list users", "domain", domain)
+			if !vouched {
+				result.Message = fmt.Sprintf("Couldn't look up other users with %s: %v", domain, err)
+				return result
+			}
+		}
+
+		for i := range users.Items {
+			if users.Items[i].Name != user.Name && knowndomain.Vouches(&users.Items[i]) {
+				result.ApprovedUsers++
+			}
+		}
+	}
+
+	why := approvedUsersPhrase(result.ApprovedUsers, domain)
+	switch {
+	case trusted:
+		why = fmt.Sprintf("%s is a trusted domain (%s)", domain, trustedDomain.Spec.Reason)
+	case verifiedBy != nil:
+		why = fmt.Sprintf("%s is verified by organization %s", domain, organizationLabel(verifiedBy))
+	}
+
+	switch {
+	case user.Status.EmailVerification != iamv1alpha1.EmailVerificationStateVerified:
+		result.Message = fmt.Sprintf("%s, but this user's email address isn't verified.", why)
+	case !vouched && result.ApprovedUsers < minApproved:
+		result.Message = fmt.Sprintf("%s; the policy needs %d.", why, minApproved)
+	case decision == fraudv1alpha1.DecisionReview:
+		result.LoweredFrom = decision
+		result.Message = fmt.Sprintf("Approved without review: %s.", why)
+	case decision == fraudv1alpha1.DecisionDeactivate && vouched:
+		result.LoweredFrom = decision
+		result.Message = fmt.Sprintf("Held for review instead of deactivated: %s.", why)
+	default:
+		result.Message = why + "."
+	}
+
+	return result
+}
+
+// verifyingOrganization returns the organization that has proved it owns
+// domain, or nil. An organization proves it by verifying the domain with a DNS
+// record or HTTP token, through a Domain in one of its projects, before it can
+// offer membership to everyone with an email address there (Milo's email
+// domain joining). It counts only while Milo reports every joining domain as
+// verified for the organization's current spec. Several can match; the first
+// by name is returned, so the result is stable between evaluations. A failed
+// lookup counts as unverified, the safe side.
+func (r *FraudEvaluationReconciler) verifyingOrganization(ctx context.Context, domain string) *resourcemanagerv1alpha1.Organization {
+	var orgs resourcemanagerv1alpha1.OrganizationList
+	if err := r.List(ctx, &orgs, client.MatchingFields{knowndomain.OrganizationEmailDomainField: domain}); err != nil {
+		logf.FromContext(ctx).Error(err, "failed to look up organizations that verified the domain", "domain", domain)
+		return nil
+	}
+
+	var match *resourcemanagerv1alpha1.Organization
+	for i := range orgs.Items {
+		org := &orgs.Items[i]
+		verified := meta.FindStatusCondition(org.Status.Conditions, resourcemanagerv1alpha1.OrganizationConditionEmailDomainsVerified)
+		if org.DeletionTimestamp != nil || verified == nil || verified.Status != metav1.ConditionTrue ||
+			verified.ObservedGeneration != org.Generation {
+			continue
+		}
+		if match == nil || org.Name < match.Name {
+			match = org
+		}
+	}
+
+	return match
+}
+
+// organizationLabel names org for a message, by its display name and name
+// when it has one.
+func organizationLabel(org *resourcemanagerv1alpha1.Organization) string {
+	if name := org.Annotations["kubernetes.io/display-name"]; name != "" {
+		return fmt.Sprintf("%s (%s)", name, org.Name)
+	}
+
+	return org.Name
+}
+
+// lowerDecision returns the decision one level less severe than decision:
+// DEACTIVATE becomes REVIEW, and REVIEW becomes ACCEPTED.
+func lowerDecision(decision string) string {
+	switch decision {
+	case fraudv1alpha1.DecisionDeactivate:
+		return fraudv1alpha1.DecisionReview
+	case fraudv1alpha1.DecisionReview:
+		return fraudv1alpha1.DecisionAccepted
+	default:
+		return decision
+	}
+}
+
+// approvedUsersPhrase says how many other approved users have domain, e.g.
+// "1 other approved user has example.com".
+func approvedUsersPhrase(n int, domain string) string {
+	switch n {
+	case 0:
+		return "No other approved users have " + domain
+	case 1:
+		return "1 other approved user has " + domain
+	default:
+		return fmt.Sprintf("%d other approved users have %s", n, domain)
+	}
+}
+
 // evaluateThresholds finds the highest matching threshold action for the given score.
 // Thresholds are matched when the score >= threshold.MinScore. Among all matching
 // thresholds, the one with the highest MinScore is selected.
@@ -640,6 +832,24 @@ func (r *FraudEvaluationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			eval := obj.(*fraudv1alpha1.FraudEvaluation)
 			return []string{eval.Spec.UserRef.Name}
 		},
+	); err != nil {
+		return err
+	}
+
+	if err := mgr.GetFieldIndexer().IndexField(
+		context.Background(),
+		&iamv1alpha1.User{},
+		knowndomain.UserEmailDomainField,
+		knowndomain.IndexUserEmailDomain,
+	); err != nil {
+		return err
+	}
+
+	if err := mgr.GetFieldIndexer().IndexField(
+		context.Background(),
+		&resourcemanagerv1alpha1.Organization{},
+		knowndomain.OrganizationEmailDomainField,
+		knowndomain.IndexOrganizationEmailDomain,
 	); err != nil {
 		return err
 	}

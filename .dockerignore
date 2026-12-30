@@ -9,3 +9,6 @@
 # Re-include Go module files
 !go.mod
 !go.sum
+
+# Re-include files embedded with go:embed
+!internal/knowndomain/free_email_domains.txt
